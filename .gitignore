@@ -1,0 +1,11 @@
+# Cache e importações automáticas do Godot 4
+.godot/
+*.translation
+
+# Builds exportados
+export/
+builds/
+
+# Arquivos temporários do SO
+Thumbs.db
+.DS_Store
