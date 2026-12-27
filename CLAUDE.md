@@ -3,6 +3,12 @@
 Jogo 3D co-op local para 2 jogadores, inspirado em Super Mario 3D World.
 Godot 4 (4.8, Forward Plus, Jolt Physics). O editor está em português.
 
+## História e colecionáveis
+
+- **Reino de Solária**: o reino foi dividido após o **Coração de Solária** se partir. Os heróis **Bram** (Barbarian) e **Lyra** (Mage) cooperam para reunificá-lo.
+- **Cristal de Solária**: colecionável principal de fim de fase (no estilo do Mario Wonder). Obtê-lo conclui a fase e ajuda a unificar o reino novamente.
+- **Fragmentos Menores** (Prismas): 3 colecionáveis opcionais de exploração por fase.
+
 ## Convenções de código
 
 - **GDScript com tipagem estática** em tudo: `var velocidade: float = 0.0`, `func _physics_process(delta: float) -> void:`, `@onready var alvo: Node3D = $Alvo`. Evite `Variant` implícito.

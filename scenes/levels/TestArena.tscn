@@ -1,0 +1,205 @@
+[gd_scene load_steps=29 format=3]
+
+[ext_resource type="Script" path="res://scripts/camera/coop_camera.gd" id="1_camera"]
+[ext_resource type="PackedScene" path="res://scenes/player/Player.tscn" id="2_player"]
+[ext_resource type="PackedScene" path="res://assets/models/kaykit_adventurers/Characters/gltf/Barbarian.glb" id="3_barbarian"]
+[ext_resource type="PackedScene" path="res://assets/models/kaykit_adventurers/Characters/gltf/Mage.glb" id="4_mage"]
+[ext_resource type="PackedScene" path="res://assets/models/kaykit_adventurers/Assets/gltf/axe_2handed.gltf" id="5_axe"]
+[ext_resource type="PackedScene" path="res://assets/models/kaykit_adventurers/Assets/gltf/staff.gltf" id="6_staff"]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_ceu"]
+sky_top_color = Color(0.16, 0.38, 0.8, 1)
+sky_horizon_color = Color(0.56, 0.74, 0.95, 1)
+ground_bottom_color = Color(0.2, 0.25, 0.3, 1)
+ground_horizon_color = Color(0.56, 0.74, 0.95, 1)
+
+[sub_resource type="Sky" id="Sky_ceu"]
+sky_material = SubResource("ProceduralSkyMaterial_ceu")
+
+[sub_resource type="Environment" id="Environment_arena"]
+background_mode = 2
+sky = SubResource("Sky_ceu")
+ambient_light_source = 3
+ambient_light_energy = 0.6
+tonemap_mode = 3
+tonemap_exposure = 0.95
+fog_enabled = true
+fog_light_color = Color(0.62, 0.76, 0.92, 1)
+fog_density = 0.005
+fog_sky_affect = 0.35
+
+[sub_resource type="StandardMaterial3D" id="Material_chao"]
+albedo_color = Color(0.17, 0.42, 0.19, 1)
+roughness = 0.92
+
+[sub_resource type="BoxMesh" id="BoxMesh_chao"]
+material = SubResource("Material_chao")
+size = Vector3(40, 1, 40)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_chao"]
+size = Vector3(40, 1, 40)
+
+[sub_resource type="StandardMaterial3D" id="Material_degrau"]
+albedo_color = Color(0.78, 0.58, 0.3, 1)
+roughness = 0.85
+
+[sub_resource type="BoxMesh" id="BoxMesh_degrau1"]
+material = SubResource("Material_degrau")
+size = Vector3(4, 0.5, 2)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_degrau1"]
+size = Vector3(4, 0.5, 2)
+
+[sub_resource type="BoxMesh" id="BoxMesh_degrau2"]
+material = SubResource("Material_degrau")
+size = Vector3(4, 1, 2)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_degrau2"]
+size = Vector3(4, 1, 2)
+
+[sub_resource type="BoxMesh" id="BoxMesh_degrau3"]
+material = SubResource("Material_degrau")
+size = Vector3(4, 1.6, 2)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_degrau3"]
+size = Vector3(4, 1.6, 2)
+
+[sub_resource type="StandardMaterial3D" id="Material_alta"]
+albedo_color = Color(0.24, 0.42, 0.75, 1)
+roughness = 0.85
+
+[sub_resource type="BoxMesh" id="BoxMesh_alta"]
+material = SubResource("Material_alta")
+size = Vector3(4, 0.4, 4)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_alta"]
+size = Vector3(4, 0.4, 4)
+
+[sub_resource type="StandardMaterial3D" id="Material_esq"]
+albedo_color = Color(0.75, 0.35, 0.3, 1)
+roughness = 0.85
+
+[sub_resource type="BoxMesh" id="BoxMesh_esq"]
+material = SubResource("Material_esq")
+size = Vector3(3, 0.5, 3)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_esq"]
+size = Vector3(3, 0.5, 3)
+
+[sub_resource type="StandardMaterial3D" id="Material_dir"]
+albedo_color = Color(0.48, 0.34, 0.72, 1)
+roughness = 0.85
+
+[sub_resource type="BoxMesh" id="BoxMesh_dir"]
+material = SubResource("Material_dir")
+size = Vector3(3, 0.5, 3)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_dir"]
+size = Vector3(3, 0.5, 3)
+
+[node name="TestArena" type="Node3D"]
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_arena")
+
+[node name="Sol" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.819152, 0.439385, -0.368688, 0, 0.642788, 0.766044, 0.573576, -0.627507, 0.52654, 0, 10, 0)
+light_color = Color(1, 0.96, 0.9, 1)
+light_energy = 0.95
+shadow_enabled = true
+
+[node name="Chao" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+collision_layer = 1
+collision_mask = 0
+
+[node name="Malha" type="MeshInstance3D" parent="Chao"]
+mesh = SubResource("BoxMesh_chao")
+
+[node name="Colisao" type="CollisionShape3D" parent="Chao"]
+shape = SubResource("BoxShape3D_chao")
+
+[node name="Degrau1" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.25, -4)
+collision_layer = 1
+collision_mask = 0
+
+[node name="Malha" type="MeshInstance3D" parent="Degrau1"]
+mesh = SubResource("BoxMesh_degrau1")
+
+[node name="Colisao" type="CollisionShape3D" parent="Degrau1"]
+shape = SubResource("BoxShape3D_degrau1")
+
+[node name="Degrau2" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, -6)
+collision_layer = 1
+collision_mask = 0
+
+[node name="Malha" type="MeshInstance3D" parent="Degrau2"]
+mesh = SubResource("BoxMesh_degrau2")
+
+[node name="Colisao" type="CollisionShape3D" parent="Degrau2"]
+shape = SubResource("BoxShape3D_degrau2")
+
+[node name="Degrau3" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.8, -8)
+collision_layer = 1
+collision_mask = 0
+
+[node name="Malha" type="MeshInstance3D" parent="Degrau3"]
+mesh = SubResource("BoxMesh_degrau3")
+
+[node name="Colisao" type="CollisionShape3D" parent="Degrau3"]
+shape = SubResource("BoxShape3D_degrau3")
+
+[node name="PlataformaAlta" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.2, -11.5)
+collision_layer = 1
+collision_mask = 0
+
+[node name="Malha" type="MeshInstance3D" parent="PlataformaAlta"]
+mesh = SubResource("BoxMesh_alta")
+
+[node name="Colisao" type="CollisionShape3D" parent="PlataformaAlta"]
+shape = SubResource("BoxShape3D_alta")
+
+[node name="PlataformaEsq" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6, 0.75, -3)
+collision_layer = 1
+collision_mask = 0
+
+[node name="Malha" type="MeshInstance3D" parent="PlataformaEsq"]
+mesh = SubResource("BoxMesh_esq")
+
+[node name="Colisao" type="CollisionShape3D" parent="PlataformaEsq"]
+shape = SubResource("BoxShape3D_esq")
+
+[node name="PlataformaDir" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6, 1.25, -3)
+collision_layer = 1
+collision_mask = 0
+
+[node name="Malha" type="MeshInstance3D" parent="PlataformaDir"]
+mesh = SubResource("BoxMesh_dir")
+
+[node name="Colisao" type="CollisionShape3D" parent="PlataformaDir"]
+shape = SubResource("BoxShape3D_dir")
+
+[node name="Player1" parent="." instance=ExtResource("2_player")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.2, 0.05, 0)
+player_id = 1
+character_scene = ExtResource("3_barbarian")
+weapon_scene = ExtResource("5_axe")
+hand_bone_name = &"handslot.r"
+
+[node name="Player2" parent="." instance=ExtResource("2_player")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.2, 0.05, 0)
+player_id = 2
+character_scene = ExtResource("4_mage")
+weapon_scene = ExtResource("6_staff")
+hand_bone_name = &"handslot.r"
+
+[node name="CoopCamera" type="Camera3D" parent="."]
+current = true
+fov = 50.0
+script = ExtResource("1_camera")
