@@ -29,6 +29,7 @@ assets/
   audio/music/        música
   audio/sfx/          efeitos sonoros
   models/characters/  personagens (.glb)
+  models/kaykit_adventurers/  pacote KayKit Adventurers 2.0 FREE (somente glTF)
   models/enemies/     inimigos
   models/environment/ cenário
   models/props/       objetos cenográficos
@@ -91,15 +92,58 @@ Definidas em Projeto > Configurações do Projeto > Nomes de Camadas > Física 3
 
 No código, use constantes nomeadas em vez de números soltos (ex.: `const CAMADA_WORLD: int = 1 << 0`, `const CAMADA_PLAYER: int = 1 << 1`) e defina `collision_layer` / `collision_mask` no `Inspetor` de cada `CollisionObject3D`/`Area3D` conforme a tabela.
 
-## Animações dos modelos `.glb` (preencher depois)
+## Modelos e animações — KayKit Adventurers 2.0 FREE (somente glTF)
 
-Os nomes reais das animações ainda não foram confirmados — **não invente nomes**. Ao importar cada `.glb`, abra-o em Arquivos > duplo clique e anote no `AnimationPlayer` os nomes exatos das animações, preenchendo a tabela abaixo.
+O pacote fica em `assets/models/kaykit_adventurers/` (mantido só em glTF; as pastas `fbx/`, `fbx(unity)/` e `obj/` foram removidas). **Não invente nomes de animação** — use os nomes exatos abaixo.
+
+### Personagens (`.glb`, 6)
+
+Todos usam o mesmo esqueleto `Rig_Medium`, então qualquer animação da tabela funciona em qualquer personagem. Os `.glb` **não têm `AnimationPlayer`** (sem animações embutidas); as texturas são embutidas e o Godot as extrai para o PNG ao lado (`<Personagem>_<textura>.png`) — não apague esses PNGs com maiúscula.
+
+- `res://assets/models/kaykit_adventurers/Characters/gltf/Barbarian.glb`
+- `res://assets/models/kaykit_adventurers/Characters/gltf/Knight.glb`
+- `res://assets/models/kaykit_adventurers/Characters/gltf/Mage.glb`
+- `res://assets/models/kaykit_adventurers/Characters/gltf/Ranger.glb`
+- `res://assets/models/kaykit_adventurers/Characters/gltf/Rogue.glb`
+- `res://assets/models/kaykit_adventurers/Characters/gltf/Rogue_Hooded.glb`
+
+### Armas e props (`.gltf` + `.bin`, 31 arquivos em `res://assets/models/kaykit_adventurers/Assets/gltf/`)
+
+Em uso inicial:
+
+- `res://assets/models/kaykit_adventurers/Assets/gltf/axe_2handed.gltf` (com o Barbarian)
+- `res://assets/models/kaykit_adventurers/Assets/gltf/staff.gltf` (com o Mage)
+
+Outras armas no mesmo formato: `sword_1handed`, `sword_2handed`, `axe_1handed`, `dagger`, `bow`, `bow_withString`, `crossbow_1handed`, `crossbow_2handed`, `wand`, `quiver`, `arrow_bow`, `arrow_crossbow`, escudos (`shield_*`), `spellbook_closed`, `spellbook_open`, `smokebomb`, `mug_empty`, `mug_full`. Sempre use o `.gltf` junto com o `.bin` de mesmo nome.
+
+### Arquivos de animação (separados, `.glb`)
+
+- `res://assets/models/kaykit_adventurers/Animations/gltf/Rig_Medium/Rig_Medium_General.glb` — 15 animações (idle, dano, morte, interação…)
+- `res://assets/models/kaykit_adventurers/Animations/gltf/Rig_Medium/Rig_Medium_MovementBasic.glb` — 11 animações (andar, correr, pular)
+
+As animações vêm **separadas** dos personagens: para animar, crie um `AnimationPlayer` no rig do personagem e adicione uma biblioteca de animação a partir desses arquivos (ou copie as animações desejadas). As malhas `Mannequin_*` desses arquivos não têm textura e servem só de referência — não as exiba no jogo.
+
+**Loop:** todas as animações vêm com `loop=false`. Ativar `LOOP_LINEAR` (no `Inspetor` da animação no `AnimationPlayer`) em **`Idle_*`, `Walking_*` e `Running_*`**. As de salto, ataque, dano, morte e interação devem rodar uma vez.
+
+| Categoria | Nomes exatos | Arquivo |
+|-----------|--------------|---------|
+| Parado | `Idle_A`, `Idle_B` | `Rig_Medium_General.glb` |
+| Andar | `Walking_A`, `Walking_B`, `Walking_C` | `Rig_Medium_MovementBasic.glb` |
+| Correr | `Running_A`, `Running_B` | `Rig_Medium_MovementBasic.glb` |
+| Pular | `Jump_Start`, `Jump_Idle`, `Jump_Land`, `Jump_Full_Short`, `Jump_Full_Long` | `Rig_Medium_MovementBasic.glb` |
+| Dano | `Hit_A`, `Hit_B` | `Rig_Medium_General.glb` |
+| Morte | `Death_A`, `Death_B` (poses estáticas: `Death_A_Pose`, `Death_B_Pose`) | `Rig_Medium_General.glb` |
+| Interagir / pegar | `Interact`, `PickUp`, `Use_Item`, `Throw` | `Rig_Medium_General.glb` |
+| Spawn | `Spawn_Air`, `Spawn_Ground` | `Rig_Medium_General.glb` |
+| Referência | `T-Pose` | ambos |
+
+**Não existe animação de ataque** no pacote grátis. Para o ataque, use `Use_Item` ou `Throw` como base (ou uma animação própria depois).
+
+### Outros modelos (preencher quando forem adicionados)
 
 | Modelo (.glb) | Pasta | Animações disponíveis (nomes exatos) | Observações |
 |---------------|-------|--------------------------------------|-------------|
-| _(a preencher)_ | `assets/models/characters/` |  |  |
 | _(a preencher)_ | `assets/models/enemies/` |  |  |
-| _(a preencher)_ | `assets/models/weapons/` |  |  |
 | _(a preencher)_ | `assets/models/environment/` |  |  |
 | _(a preencher)_ | `assets/models/props/` |  |  |
 
