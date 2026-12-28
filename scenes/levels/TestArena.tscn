@@ -1,4 +1,4 @@
-[gd_scene load_steps=29 format=3]
+[gd_scene load_steps=41 format=3]
 
 [ext_resource type="Script" path="res://scripts/camera/coop_camera.gd" id="1_camera"]
 [ext_resource type="PackedScene" path="res://scenes/player/Player.tscn" id="2_player"]
@@ -6,6 +6,18 @@
 [ext_resource type="PackedScene" path="res://assets/models/kaykit_adventurers/Characters/gltf/Mage.glb" id="4_mage"]
 [ext_resource type="PackedScene" path="res://assets/models/kaykit_adventurers/Assets/gltf/axe_2handed.gltf" id="5_axe"]
 [ext_resource type="PackedScene" path="res://assets/models/kaykit_adventurers/Assets/gltf/staff.gltf" id="6_staff"]
+[ext_resource type="Script" path="res://scripts/levels/arena.gd" id="7_arena"]
+[ext_resource type="Script" path="res://scripts/ui/arena_hud.gd" id="8_hud"]
+[ext_resource type="PackedScene" path="res://assets/models/kaykit_adventurers/Characters/gltf/Knight.glb" id="9_knight"]
+[ext_resource type="PackedScene" path="res://assets/models/kaykit_adventurers/Assets/gltf/sword_1handed.gltf" id="10_sword"]
+[ext_resource type="PackedScene" path="res://scenes/puzzles/PressurePlate.tscn" id="11_plate"]
+[ext_resource type="PackedScene" path="res://scenes/puzzles/DoorGate.tscn" id="12_gate"]
+[ext_resource type="PackedScene" path="res://scenes/puzzles/BreakableBlock.tscn" id="13_block"]
+[ext_resource type="PackedScene" path="res://scenes/puzzles/RangedTarget.tscn" id="14_target"]
+[ext_resource type="PackedScene" path="res://scenes/puzzles/PushableBox.tscn" id="15_box"]
+[ext_resource type="PackedScene" path="res://scenes/puzzles/FragmentShard.tscn" id="16_shard"]
+[ext_resource type="PackedScene" path="res://scenes/puzzles/SolariaCrystalGoal.tscn" id="17_goal"]
+[ext_resource type="PackedScene" path="res://scenes/puzzles/DestructibleProp.tscn" id="18_prop"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_ceu"]
 sky_top_color = Color(0.16, 0.38, 0.8, 1)
@@ -98,6 +110,7 @@ size = Vector3(3, 0.5, 3)
 size = Vector3(3, 0.5, 3)
 
 [node name="TestArena" type="Node3D"]
+script = ExtResource("7_arena")
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]
 environment = SubResource("Environment_arena")
@@ -164,7 +177,7 @@ mesh = SubResource("BoxMesh_alta")
 shape = SubResource("BoxShape3D_alta")
 
 [node name="PlataformaEsq" type="StaticBody3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6, 0.75, -3)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.8, 0.75, -3.3)
 collision_layer = 1
 collision_mask = 0
 
@@ -175,7 +188,7 @@ mesh = SubResource("BoxMesh_esq")
 shape = SubResource("BoxShape3D_esq")
 
 [node name="PlataformaDir" type="StaticBody3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6, 1.25, -3)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 7, 1.25, -2.7)
 collision_layer = 1
 collision_mask = 0
 
@@ -191,6 +204,9 @@ player_id = 1
 character_scene = ExtResource("3_barbarian")
 weapon_scene = ExtResource("5_axe")
 hand_bone_name = &"handslot.r"
+role = 0
+is_heavy = true
+special_cooldown = 1.2
 
 [node name="Player2" parent="." instance=ExtResource("2_player")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.2, 0.05, 0)
@@ -198,8 +214,85 @@ player_id = 2
 character_scene = ExtResource("4_mage")
 weapon_scene = ExtResource("6_staff")
 hand_bone_name = &"handslot.r"
+role = 1
+special_cooldown = 2.2
+aim_indicator_color = Color(0.72, 0.9, 1, 0.9)
+aim_indicator_accent_color = Color(0.62, 0.5, 1, 0.95)
+
+[node name="Player3" parent="." instance=ExtResource("2_player")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.2, 0.05, 0)
+player_id = 1
+character_scene = ExtResource("9_knight")
+weapon_scene = ExtResource("10_sword")
+hand_bone_name = &"handslot.r"
+role = 2
+special_cooldown = 1.8
+attack_cooldown = 0.24
 
 [node name="CoopCamera" type="Camera3D" parent="."]
 current = true
 fov = 50.0
 script = ExtResource("1_camera")
+
+[node name="BlocoRachado" parent="." instance=ExtResource("13_block")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.6, 0, 1.2)
+
+[node name="PrismaBloco" parent="." instance=ExtResource("16_shard")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.6, 1.0, 1.2)
+facet_id = 0
+
+[node name="Caixote1" parent="." instance=ExtResource("18_prop")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.8, 0, 2.6)
+
+[node name="Caixote2" parent="." instance=ExtResource("18_prop")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.8, 0, 3.4)
+
+[node name="Caixote3" parent="." instance=ExtResource("18_prop")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 7.6, 0, 0.6)
+
+[node name="Caixote4" parent="." instance=ExtResource("18_prop")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7, 0, 1.2)
+
+[node name="PrismaEsq" parent="." instance=ExtResource("16_shard")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.8, 1.7, -3.3)
+facet_id = 1
+
+[node name="PrismaDir" parent="." instance=ExtResource("16_shard")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 7, 2.2, -2.7)
+facet_id = 2
+
+[node name="AlvoDistante" parent="." instance=ExtResource("14_target")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6.15, 0, -4.95)
+altura_flutuacao = 2.0
+
+[node name="Caixa" parent="." instance=ExtResource("15_box")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4, 0.05, 0.8)
+
+[node name="BotaoPesado" parent="." instance=ExtResource("11_plate")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4, 0, -1.5)
+requires_heavy = true
+cor = Color(0.9, 0.36, 0.16, 1)
+
+[node name="BotaoFixo" parent="." instance=ExtResource("11_plate")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4, 0, -1.5)
+stay_pressed = true
+
+[node name="PortaoEscada" parent="." instance=ExtResource("12_gate")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -2.7)
+required_signals = 2
+signal_sources = [NodePath("../BotaoPesado"), NodePath("../BotaoFixo")]
+tamanho = Vector3(5.6, 3, 0.5)
+altura_batente = 3.4
+
+[node name="PortaoCristal" parent="." instance=ExtResource("12_gate")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.4, -9.9)
+signal_sources = [NodePath("../AlvoDistante")]
+tamanho = Vector3(5, 3, 0.6)
+cor = Color(0.3, 0.5, 0.45, 1)
+altura_batente = 3.4
+
+[node name="CristalEsmeralda" parent="." instance=ExtResource("17_goal")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.4, -11.5)
+
+[node name="HUD" type="CanvasLayer" parent="."]
+script = ExtResource("8_hud")

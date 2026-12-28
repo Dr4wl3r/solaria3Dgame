@@ -28,6 +28,19 @@ extends Camera3D
 var _target: Vector3 = Vector3.ZERO
 var _distance: float = 11.0
 var _initialized: bool = false
+var _shake_time: float = 0.0
+var _shake_duration: float = 0.0
+var _shake_intensity: float = 0.0
+
+
+## Tremor de câmera (não altera o alvo nem o zoom). Chamado por ataques e habilidades.
+func screen_shake(intensity: float, duration: float) -> void:
+	if duration <= 0.0:
+		return
+	var restante: float = _shake_intensity * (_shake_time / maxf(_shake_duration, 0.001))
+	_shake_intensity = maxf(restante, intensity)
+	_shake_duration = duration
+	_shake_time = duration
 
 
 func _ready() -> void:
@@ -60,6 +73,18 @@ func _physics_process(delta: float) -> void:
 	var direcao: Vector3 = _direcao_da_camera()
 	global_position = foco + direcao * _distance
 	look_at(foco, Vector3.UP)
+	_aplicar_shake(delta)
+
+
+func _aplicar_shake(delta: float) -> void:
+	if _shake_time <= 0.0:
+		return
+	_shake_time = maxf(0.0, _shake_time - delta)
+	var peso: float = _shake_time / maxf(_shake_duration, 0.001)
+	var deslocamento := Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), randf_range(-1.0, 1.0))
+	global_position += global_basis * deslocamento * _shake_intensity * peso
+	if _shake_time <= 0.0:
+		_shake_intensity = 0.0
 
 
 ## Vetor do foco até a câmera, na diagonal definida por yaw_degrees e pitch_degrees.

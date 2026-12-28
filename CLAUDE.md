@@ -5,9 +5,12 @@ Godot 4 (4.8, Forward Plus, Jolt Physics). O editor está em português.
 
 ## História e colecionáveis
 
-- **Reino de Solária**: o reino foi dividido após o **Coração de Solária** se partir. Os heróis **Bram** (Barbarian) e **Lyra** (Mage) cooperam para reunificá-lo.
-- **Cristal de Solária**: colecionável principal de fim de fase (no estilo do Mario Wonder). Obtê-lo conclui a fase e ajuda a unificar o reino novamente.
-- **Fragmentos Menores** (Prismas): 3 colecionáveis opcionais de exploração por fase.
+Cânone completo em [`docs/HISTORIA.md`](docs/HISTORIA.md) (Reino de Solária, elenco e as 6 ilhas). Resumo:
+
+- **Reino de Solária** dividido após a explosão do **Coração de Solária** (6 facetas).
+- **Dois modos com as mesmas fases:** **Co-op** (Bram — `Barbarian.glb` + `axe_2handed.gltf`, P1 — e Lyra — `Mage.glb` + `staff.gltf`, P2) e **Solo** (Linki — `Knight.glb` + `sword_1handed.gltf` —, o Guardião das Fronteiras: Corte Ágil de Espada, Chuva de Raios de Cristais e os **Totens de Solária** — marcos de pedra e cristal azul-ciano usados pelos antigos patrulheiros do reino, no lugar do antigo "Eco de Solária").
+- **Cristal da Ilha** (ex.: Cristal de Esmeralda na Ilha 1): colecionável principal de fim de fase, estilo Semente Fenomenal do Mario Wonder — conclui a fase.
+- **Fragmentos Menores / Prismas Secretos**: 3 colecionáveis opcionais por fase.
 
 ## Convenções de código
 
@@ -119,6 +122,7 @@ Em uso inicial:
 
 - `res://assets/models/kaykit_adventurers/Assets/gltf/axe_2handed.gltf` (com o Barbarian)
 - `res://assets/models/kaykit_adventurers/Assets/gltf/staff.gltf` (com o Mage)
+- `res://assets/models/kaykit_adventurers/Assets/gltf/sword_1handed.gltf` (com o Knight, Modo Solo)
 
 Outras armas no mesmo formato: `sword_1handed`, `sword_2handed`, `axe_1handed`, `dagger`, `bow`, `bow_withString`, `crossbow_1handed`, `crossbow_2handed`, `wand`, `quiver`, `arrow_bow`, `arrow_crossbow`, escudos (`shield_*`), `spellbook_closed`, `spellbook_open`, `smokebomb`, `mug_empty`, `mug_full`. Sempre use o `.gltf` junto com o `.bin` de mesmo nome.
 
