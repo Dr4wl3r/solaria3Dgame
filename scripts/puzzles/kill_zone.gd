@@ -5,6 +5,9 @@ extends Area3D
 
 const TAMANHO_PADRAO := Vector3(60.0, 3.0, 60.0)
 
+## Corações perdidos ao cair no vazio.
+@export var fall_damage: int = 1
+
 
 func _ready() -> void:
 	add_to_group("kill_zone")
@@ -38,8 +41,11 @@ func _on_body_entered(corpo: Node3D) -> void:
 func _tratar(corpo: Node) -> void:
 	if corpo is PlayerController:
 		var jogador := corpo as PlayerController
-		if jogador.is_inside_tree():
-			jogador.voltar_ao_checkpoint()
+		if jogador.is_inside_tree() and not jogador.esta_em_bolha():
+			if fall_damage > 0:
+				jogador.cair_no_vazio(fall_damage)
+			else:
+				jogador.voltar_ao_checkpoint()
 	elif corpo is PushableBox:
 		_soltar_levitacao(corpo)
 		(corpo as PushableBox).voltar_para_inicio()

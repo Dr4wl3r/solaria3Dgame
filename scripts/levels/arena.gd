@@ -13,9 +13,14 @@ static var _modo_inicializado: bool = false
 
 var _jogadores_ativos: Array[PlayerController] = []
 var checkpoint_atual: Checkpoint = null
+var _game_over: bool = false
+var _game_over_tempo: float = 0.0
 var _prismas_coletados: int = 0
 var _total_prismas: int = 0
 var _fase_concluida: bool = false
+
+## Atraso (s) antes de aceitar Enter/Espaço na tela de Fim de Jogo (evita fechar com pulo segurado).
+const GAME_OVER_ATRASO_TECLA: float = 0.6
 
 
 func _ready() -> void:
@@ -25,6 +30,7 @@ func _ready() -> void:
 	_montar_modo()
 	hud.alternar_modo_solicitado.connect(alternar_modo)
 	hud.reiniciar_solicitado.connect(_reiniciar)
+	hud.voltar_checkpoint_solicitado.connect(_on_gameover_voltar)
 	_meta.completed.connect(_on_fase_concluida)
 	for no: Node in get_tree().get_nodes_in_group("fragment_shard"):
 		if is_ancestor_of(no) and no is FragmentShard:
@@ -34,6 +40,48 @@ func _ready() -> void:
 	for no: Node in get_tree().get_nodes_in_group("checkpoint"):
 		if is_ancestor_of(no) and no is Checkpoint:
 			(no as Checkpoint).ativado.connect(_on_checkpoint_ativado)
+
+
+## Co-op: se os dois jogadores ativos estiverem em fantasma (0 HP), abre a tela de Fim de Jogo.
+func verificar_derrota_coop() -> void:
+	if _jogadores_ativos.size() < 2:
+		return
+	for jogador in _jogadores_ativos:
+		if is_instance_valid(jogador) and not jogador.esta_em_bolha():
+			return
+	mostrar_game_over()
+
+
+## Solo (0 HP) e Co-op (os dois a 0 HP) chamam aqui: pausa as entradas e mostra o overlay.
+func mostrar_game_over() -> void:
+	if _game_over or _fase_concluida:
+		return
+	_game_over = true
+	_game_over_tempo = 0.0
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	if hud != null:
+		hud.mostrar_game_over()
+
+
+func esconder_game_over() -> void:
+	_game_over = false
+	_game_over_tempo = 0.0
+	if hud != null:
+		hud.esconder_game_over()
+
+
+func is_game_over() -> bool:
+	return _game_over
+
+
+## "Voltar ao Checkpoint": respawna todos os jogadores limpos no último Checkpoint com vida cheia.
+func _on_gameover_voltar() -> void:
+	if not _game_over:
+		return
+	esconder_game_over()
+	for jogador in _jogadores_ativos:
+		if is_instance_valid(jogador):
+			jogador.reiniciar_no_checkpoint()
 
 
 ## Último Checkpoint tocado vira o ponto de respawn de todos os jogadores ativos (Co-op e Solo).
@@ -97,16 +145,30 @@ func _montar_modo() -> void:
 			_jogadores_ativos.append(no as PlayerController)
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	if _game_over:
+		# Após ~0,6 s, Enter/Espaço também confirma "Voltar ao Checkpoint".
+		_game_over_tempo += delta
+		if _game_over_tempo >= GAME_OVER_ATRASO_TECLA and Input.is_action_just_pressed("ui_accept"):
+			_on_gameover_voltar()
 	if hud == null:
 		return
 	var linhas := PackedStringArray()
+	var vidas: Array = []
 	for jogador in _jogadores_ativos:
 		if not is_instance_valid(jogador):
 			continue
 		linhas.append(_linha_habilidade(jogador))
+		var dados: Dictionary = jogador.get_status_habilidade()
+		vidas.append({
+			"nome": str(dados["nome"]),
+			"hp": jogador.get_hp(),
+			"max_hp": jogador.get_max_hp(),
+			"bolha": jogador.esta_em_bolha(),
+		})
 	# Um jogador por linha (Co-op: Bram em cima, Lyra embaixo) para a linha não cortar na borda.
 	hud.definir_habilidades("\n".join(linhas))
+	hud.definir_vidas(vidas)
 
 
 func _linha_habilidade(jogador: PlayerController) -> String:

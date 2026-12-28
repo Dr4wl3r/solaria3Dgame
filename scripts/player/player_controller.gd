@@ -2,6 +2,10 @@ class_name PlayerController
 extends CharacterBody3D
 ## Jogador: movimento relativo à câmera, pulo com coyote/buffer, animações KayKit e habilidades por papel.
 
+signal vida_alterada(hp: int, max_hp: int)
+signal entrou_em_bolha(jogador: PlayerController)
+signal revivido(jogador: PlayerController)
+
 enum PlayerRole { HEAVY_MELEE, RANGED_MAGE, SOLO_RANGER }
 
 const FONTE_GENERAL: String = "res://assets/models/kaykit_adventurers/Animations/gltf/Rig_Medium/Rig_Medium_General.glb"
@@ -56,6 +60,9 @@ const TEMPO_TOQUE_MAX: float = 0.25  # [E] solto antes disso conta como toque (i
 const DURACAO_GESTO_LYRA: float = 0.45
 const DURACAO_GESTO_SWING: float = 0.5
 const DURACAO_GESTO_STOMP: float = 0.62
+const BOLHA_ALTURA: float = 0.75
+const BOLHA_RAIO_ENCOSTA: float = 1.15
+const INVENCIVEL_REVIVER: float = 1.5
 
 @export_category("Identidade")
 @export_range(1, 2) var player_id: int = 1
@@ -164,6 +171,18 @@ const DURACAO_GESTO_STOMP: float = 0.62
 ## segurança caso passe pela KillZone.
 @export var fall_reset_y: float = -12.0
 
+@export_category("Vida e dano")
+## Corações (estilo Zelda).
+@export var max_hp: int = 5
+## Segundos de invencibilidade (piscada no modelo) após levar dano.
+@export var invulnerability_time: float = 1.0
+## Força do empurrão leve ao levar dano com direção/origem no info.
+@export var damage_knockback: float = 5.0
+## Velocidade (m/s) da bolha flutuante do Co-op indo até o parceiro vivo.
+@export var bubble_speed: float = 2.2
+## Corações restaurados ao reviver o parceiro em bolha (ou após a derrota no Solo).
+@export var revive_hp: int = 2
+
 @onready var collision_shape: CollisionShape3D = $CollisionShape3D
 @onready var model_pivot: Node3D = $ModelPivot
 @onready var ground_shadow_cast: RayCast3D = $GroundShadowCast
@@ -171,6 +190,19 @@ const DURACAO_GESTO_STOMP: float = 0.62
 var _prefixo: String = "p1_"
 var _posicao_inicial: Vector3 = Vector3.ZERO
 var _ponto_respawn: Vector3 = Vector3.ZERO
+var hp: int = 5
+var _invuln_timer: float = 0.0
+var _tempo_piscar: float = 0.0
+var _em_bolha: bool = false
+var _bolha: Node3D
+var _bolha_material: StandardMaterial3D
+var _bolha_tempo: float = 0.0
+var _aguardando_respawn: bool = false
+var _fantasma_yaw: float = 0.0
+var _fantasma_inclinacao: float = 0.0
+var _tempo_desde_respawn: float = 10.0
+var _camada_original: int = 2
+var _mascara_original: int = 37
 var _modelo: Node3D
 var _esqueleto: Skeleton3D
 var _anim_player: AnimationPlayer
@@ -273,6 +305,9 @@ func _ready() -> void:
 	_prefixo = "p%d_" % player_id
 	_posicao_inicial = global_position
 	_ponto_respawn = _posicao_inicial
+	hp = max_hp
+	_camada_original = collision_layer
+	_mascara_original = collision_mask
 	_jump_velocity = 2.0 * jump_height / jump_time_to_peak
 	_gravity_rise = 2.0 * jump_height / (jump_time_to_peak * jump_time_to_peak)
 	_gravity_fall = 2.0 * jump_height / (jump_time_to_descent * jump_time_to_descent)
@@ -309,8 +344,18 @@ func _exit_tree() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	_tempo_desde_respawn += delta
+	if _aguardando_respawn:
+		# Fim de Jogo aberto (Solo): entradas pausadas at00e9 escolher "Voltar ao Checkpoint" ou "Reiniciar fase".
+		velocity = Vector3.ZERO
+		_atualizar_invencibilidade(delta)
+		return
+	if _em_bolha:
+		_atualizar_bolha(delta)
+		return
 	if _levitado:
 		_atualizar_levitado(delta)
+		_atualizar_invencibilidade(delta)
 		return
 	var estava_no_chao: bool = is_on_floor()
 	# Movimento do W/A/S/D sempre relativo à câmera (Co-op e Solo), definido antes da mira.
@@ -340,6 +385,7 @@ func _physics_process(delta: float) -> void:
 	_atualizar_aura(delta)
 	_atualizar_indicador_mira(delta)
 	_atualizar_animacao(delta)
+	_atualizar_invencibilidade(delta)
 
 
 # --- Montagem (modelo, arma, animações, cápsula, sombra) -------------------------------------
@@ -738,6 +784,8 @@ func _pode_mostrar_indicador() -> bool:
 func _unhandled_input(evento: InputEvent) -> void:
 	if role != PlayerRole.SOLO_RANGER:
 		return
+	if _aguardando_respawn or _em_bolha:
+		return
 	if evento is InputEventKey:
 		var tecla: InputEventKey = evento as InputEventKey
 		if tecla.pressed and tecla.keycode == KEY_ESCAPE and _mirando_chuva:
@@ -964,7 +1012,7 @@ func _aplicar_pulo_e_gravidade(delta: float) -> void:
 func _verificar_queda_no_vazio() -> void:
 	if global_position.y >= fall_reset_y:
 		return
-	voltar_ao_checkpoint()
+	cair_no_vazio(1)
 
 
 ## Salva o ponto de respawn vindo do último Checkpoint ativo da arena (Co-op e Solo).
@@ -979,6 +1027,7 @@ func voltar_ao_checkpoint() -> void:
 		return
 	global_position = _ponto_respawn + Vector3(0.0, 0.05, 0.0)
 	velocity = Vector3.ZERO
+	_tempo_desde_respawn = 0.0
 	_resetar_estado_apos_queda()
 	_squash_modelo(0.86, 1.16, 0.2)
 	_current_anim = &""
@@ -2297,6 +2346,7 @@ func _aplicar_area(centro: Vector3, frente: Vector3, tamanho: Vector3, info: Dic
 	if not is_instance_valid(area):
 		return
 	_golpear_sobrepostos(area, info)
+	_reviver_bolhas_caixa(centro, frente, tamanho)
 	area.queue_free()
 
 
@@ -2317,6 +2367,7 @@ func _aplicar_area_esfera(centro: Vector3, raio: float, info: Dictionary) -> voi
 	if not is_instance_valid(area):
 		return
 	_golpear_sobrepostos(area, info)
+	_reviver_bolhas_esfera(centro, raio)
 	area.queue_free()
 
 
@@ -2480,3 +2531,498 @@ func _arco_de_golpe(cor: Color, raio_interno: float, raio_externo: float, altura
 	tween.tween_property(arco, "scale", Vector3(1.15, 1.0, 1.15), 0.24).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
 	tween.tween_property(material, "albedo_color:a", 0.0, 0.24).set_ease(Tween.EASE_IN)
 	tween.chain().tween_callback(arco.queue_free)
+
+
+# --- Vida, dano, Bolha (Co-op) e derrota (Solo) -------------------------------------------------
+
+func get_hp() -> int:
+	return hp
+
+
+func get_max_hp() -> int:
+	return max_hp
+
+
+func esta_em_bolha() -> bool:
+	return _em_bolha
+
+
+func esta_invencivel() -> bool:
+	return _invuln_timer > 0.0
+
+
+## Dano padrão (inimigos/perigos). Retorna true se a vida chegou a 0.
+func take_damage(amount: int = 1, info: Dictionary = {}) -> bool:
+	if amount <= 0 or _em_bolha or _aguardando_respawn:
+		return false
+	if _invuln_timer > 0.0 and not bool(info.get("ignora_invencibilidade", false)):
+		return false
+	hp = clampi(hp - amount, 0, max_hp)
+	vida_alterada.emit(hp, max_hp)
+	_invuln_timer = invulnerability_time
+	_tempo_piscar = 0.0
+	if not bool(info.get("sem_knockback", false)):
+		_aplicar_knockback_dano(info)
+	if not bool(info.get("sem_shake", false)):
+		_tremer_camera(0.22, 0.12)
+	PuzzleFx.criar_explosao(get_parent(), global_position + Vector3(0.0, 0.9, 0.0), Color(1.0, 0.45, 0.4), 8, 2.4, 0.07, 0.3)
+	if hp <= 0:
+		_ao_zerar_vida()
+		return true
+	_squash_modelo(1.12, 0.88, 0.16)
+	return false
+
+
+func heal(amount: int) -> void:
+	if amount <= 0 or _em_bolha or _aguardando_respawn:
+		return
+	hp = clampi(hp + amount, 0, max_hp)
+	vida_alterada.emit(hp, max_hp)
+
+
+## Cura até a vida máxima; retorna true se havia o que curar (feedback do Checkpoint).
+func heal_max() -> bool:
+	if hp >= max_hp or _em_bolha or _aguardando_respawn:
+		return false
+	heal(max_hp - hp)
+	return true
+
+
+func _aplicar_knockback_dano(info: Dictionary) -> void:
+	var dir: Vector3 = Vector3.ZERO
+	if info.has("origem"):
+		dir = global_position - (info["origem"] as Vector3)
+	elif info.has("direcao"):
+		dir = info["direcao"] as Vector3
+	dir.y = 0.0
+	if dir.length_squared() < 0.0001:
+		return
+	var forca: float = float(info.get("forca_empurrao", damage_knockback))
+	velocity.x += dir.normalized().x * forca
+	velocity.z += dir.normalized().z * forca
+
+
+## Chamado pela KillZone (e pela rede de segurança de queda): tira `dano` corações e então respawna
+## limpo no Checkpoint (HP > 0), entra em Bolha (Co-op) ou inicia a derrota com respawn cheio (Solo).
+func cair_no_vazio(dano: int = 1) -> void:
+	if _em_bolha or _aguardando_respawn:
+		return
+	var info: Dictionary = {
+		"queda": true, "sem_knockback": true, "sem_shake": true, "ignora_invencibilidade": true,
+	}
+	var zerou: bool = take_damage(dano, info)
+	if not zerou:
+		voltar_ao_checkpoint()
+
+
+func _ao_zerar_vida() -> void:
+	hp = 0
+	if role == PlayerRole.SOLO_RANGER:
+		_iniciar_derrota_solo()
+	else:
+		_entrar_em_bolha()
+
+
+## Respawn completo no último Checkpoint com vida cheia (depois da derrota no Solo ou dos dois em bolha).
+func reiniciar_no_checkpoint() -> void:
+	if not is_inside_tree():
+		return
+	_em_bolha = false
+	_cobrir_com_bolha(false)
+	_aguardando_respawn = false
+	hp = max_hp
+	vida_alterada.emit(hp, max_hp)
+	_invuln_timer = INVENCIVEL_REVIVER
+	_tempo_piscar = 0.0
+	global_position = _ponto_respawn + Vector3(0.0, 0.05, 0.0)
+	velocity = Vector3.ZERO
+	_tempo_desde_respawn = 0.0
+	_resetar_estado_apos_queda()
+	_squash_modelo(0.86, 1.16, 0.2)
+	_current_anim = &""
+	_play(&"Idle_A")
+	if role == PlayerRole.SOLO_RANGER:
+		_empunhada = false
+		_colocar_arma_nas_costas()
+	elif _encaixe_costas != null and _arma != null and not _arma_na_mao:
+		_colocar_arma_na_mao()
+	PuzzleFx.criar_explosao(get_parent(), global_position + Vector3(0.0, 0.6, 0.0), Color(0.75, 0.95, 1.0), 8, 2.2, 0.06, 0.4)
+
+
+## Tempo (s) desde o último respawn — o Checkpoint não cura no instante em que o jogador reaparece nele.
+func tempo_desde_respawn() -> float:
+	return _tempo_desde_respawn
+
+
+## Limpa gestos/timers de combate (usado ao entrar em bolha ou na derrota no Solo).
+func _limpar_estados_de_combate() -> void:
+	_plunge_estado = 0
+	_plunge_tempo = 0.0
+	_gesto_acao = &""
+	if _pose_acao != null:
+		_pose_acao.peso = 0.0
+	_pulso_pendente = false
+	_especial_buffer_timer = 0.0
+	_pose_agarrao = 0.0
+	_segurando_interacao = false
+	_tempo_interacao = 0.0
+	_atualizar_anel_carga(0.0, false)
+	_jumping = false
+	_air_time = 0.0
+	_coyote_timer = 0.0
+	_jump_buffer_timer = 0.0
+	_land_timer = 0.0
+	_lado_golpe = 0
+	_lado_golpe_timer = 0.0
+
+
+func _iniciar_derrota_solo() -> void:
+	# Solo chegou a 0 HP: congela entradas e pede à arena a tela de Fim de Jogo.
+	_limpar_estados_de_combate()
+	_soltar_caixa()
+	_cancelar_mira_chuva()
+	_recolher_cajado(true)
+	_soltar_levitado()
+	velocity = Vector3.ZERO
+	_aguardando_respawn = true
+	_squash_modelo(1.25, 0.65, 0.3)
+	_tremer_camera(0.3, 0.2)
+	PuzzleFx.criar_explosao(get_parent(), global_position + Vector3(0.0, 0.8, 0.0), Color(1.0, 0.86, 0.5), 14, 3.2, 0.08, 0.4)
+	var arena: Node = get_parent()
+	if arena != null and arena.has_method("mostrar_game_over"):
+		arena.call_deferred("mostrar_game_over")
+
+
+# --- Bolha (Co-op) ------------------------------------------------------------------------------
+
+func _entrar_em_bolha() -> void:
+	if _em_bolha:
+		return
+	_limpar_estados_de_combate()
+	_soltar_caixa()
+	_cancelar_mira_chuva()
+	_soltar_levitado()
+	_recolher_cajado(true)
+	_em_bolha = true
+	_bolha_tempo = 0.0
+	_invuln_timer = 0.0
+	velocity = Vector3.ZERO
+	_cobrir_com_bolha(true)
+	_squash_modelo(1.2, 0.7, 0.25)
+	_tremer_camera(0.2, 0.12)
+	PuzzleFx.criar_explosao(get_parent(), global_position + Vector3(0.0, 0.8, 0.0), Color(0.6, 0.9, 1.0), 12, 2.8, 0.07, 0.4)
+	entrou_em_bolha.emit(self)
+	var arena: Node = get_parent()
+	if arena != null and arena.has_method("verificar_derrota_coop"):
+		arena.call_deferred("verificar_derrota_coop")
+
+
+## Revive quem está em bolha com `quantidade` corações (padrão: revive_hp) e invencibilidade curta.
+func reviver(quantidade: int = -1) -> void:
+	if not _em_bolha:
+		return
+	var nova_vida: int = revive_hp if quantidade < 0 else quantidade
+	_em_bolha = false
+	_cobrir_com_bolha(false)
+	hp = clampi(nova_vida, 1, max_hp)
+	vida_alterada.emit(hp, max_hp)
+	_invuln_timer = INVENCIVEL_REVIVER
+	_tempo_piscar = 0.0
+	velocity = Vector3.ZERO
+	_current_anim = &""
+	_play(&"Idle_A")
+	_squash_modelo(1.2, 0.8, 0.22)
+	PuzzleFx.criar_explosao(get_parent(), global_position + Vector3(0.0, 0.8, 0.0), Color(0.6, 0.95, 1.0), 12, 2.8, 0.07, 0.4)
+	revivido.emit(self)
+
+
+func _atualizar_bolha(delta: float) -> void:
+	_bolha_tempo += delta
+	velocity = Vector3.ZERO
+	if _sombra != null:
+		_sombra.visible = false
+	if _indicador_mira != null:
+		_indicador_mira.visible = false
+	if _aura_coroa != null:
+		_aura_coroa.visible = false
+	var parceiro: PlayerController = _parceiro_vivo()
+	var movendo: bool = false
+	if parceiro != null:
+		var dif: Vector3 = parceiro.global_position - global_position
+		var dist_h: float = Vector2(dif.x, dif.z).length()
+		# Encostou no parceiro vivo: revive.
+		if dist_h <= BOLHA_RAIO_ENCOSTA and absf(dif.y) < 2.0:
+			reviver()
+			return
+		# Desliza devagar na direção do parceiro, flutuando na altura do peito dele.
+		var passo: float = bubble_speed * delta
+		var plano := Vector3(dif.x, 0.0, dif.z)
+		if plano.length_squared() > 0.0001:
+			var dir: Vector3 = plano.normalized()
+			global_position += dir * minf(passo, dist_h)
+			_fantasma_yaw = lerp_angle(_fantasma_yaw, atan2(dir.x, dir.z), 1.0 - exp(-7.0 * delta))
+			movendo = true
+		global_position.y = move_toward(global_position.y, parceiro.global_position.y + 0.55, passo * 0.6)
+	if _bolha == null:
+		return
+	# Flutuação suave + leve inclinação para frente enquanto desliza até o parceiro.
+	_bolha.visible = true
+	var alvo_inclinacao: float = 0.22 if movendo else 0.0
+	_fantasma_inclinacao = lerpf(_fantasma_inclinacao, alvo_inclinacao, 1.0 - exp(-6.0 * delta))
+	_bolha.position = Vector3(0.0, BOLHA_ALTURA + 0.08 * sin(_bolha_tempo * 2.6), 0.0)
+	_bolha.rotation = Vector3(
+		_fantasma_inclinacao + 0.025 * sin(_bolha_tempo * 3.0),
+		_fantasma_yaw,
+		0.05 * sin(_bolha_tempo * 2.1))
+	if _bolha_material != null:
+		var cor: Color = _bolha_material.albedo_color
+		_bolha_material.albedo_color = Color(cor.r, cor.g, cor.b, 0.78 + 0.06 * sin(_bolha_tempo * 3.4))
+
+
+func _parceiro_vivo() -> PlayerController:
+	if not is_inside_tree():
+		return null
+	for no in get_tree().get_nodes_in_group("players"):
+		var outro := no as PlayerController
+		if outro == null or outro == self or not is_instance_valid(outro) or not outro.is_inside_tree():
+			continue
+		if not outro.esta_em_bolha():
+			return outro
+	return null
+
+
+func _cobrir_com_bolha(ativo: bool) -> void:
+	if ativo:
+		if _bolha == null:
+			_montar_fantasma()
+		if _bolha != null:
+			_bolha.visible = true
+		_fantasma_inclinacao = 0.0
+		if model_pivot != null:
+			model_pivot.visible = false
+		set_deferred("collision_layer", 0)
+		set_deferred("collision_mask", 0)
+		if _sombra != null:
+			_sombra.visible = false
+		if _indicador_mira != null:
+			_indicador_mira.visible = false
+		if _aura_coroa != null:
+			_aura_coroa.visible = false
+	else:
+		if _bolha != null:
+			_bolha.visible = false
+		set_deferred("collision_layer", _camada_original)
+		set_deferred("collision_mask", _mascara_original)
+		if model_pivot != null:
+			model_pivot.visible = true
+
+
+## Fantasma/Espírito do Co-op: Bram em âmbar/branco-dourado, Lyra em violeta/ciano.
+func _cores_fantasma() -> Array:
+	if role == PlayerRole.RANGED_MAGE:
+		return [Color(0.70, 0.60, 1.0, 0.80), Color(0.55, 0.86, 1.0, 1.0)]
+	return [Color(1.0, 0.80, 0.46, 0.80), Color(1.0, 0.88, 0.55, 1.0)]
+
+
+func _montar_fantasma() -> void:
+	_bolha = Node3D.new()
+	_bolha.name = "Fantasma"
+	_bolha.visible = false
+	add_child(_bolha)
+	var cores: Array = _cores_fantasma()
+	var cor_corpo: Color = cores[0] as Color
+	var cor_aura: Color = cores[1] as Color
+	# Corpo: capuz arredondado no topo afunilando para uma cauda ondulada com pontas.
+	var corpo := MeshInstance3D.new()
+	corpo.name = "Corpo"
+	corpo.mesh = _construir_malha_fantasma()
+	_bolha_material = StandardMaterial3D.new()
+	_bolha_material.albedo_color = cor_corpo
+	_bolha_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_bolha_material.roughness = 0.22
+	_bolha_material.metallic_specular = 0.7
+	_bolha_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_bolha_material.emission_enabled = true
+	_bolha_material.emission = Color(cor_aura.r, cor_aura.g, cor_aura.b)
+	_bolha_material.emission_energy_multiplier = 0.45
+	_bolha_material.rim_enabled = true
+	_bolha_material.rim = 0.85
+	_bolha_material.rim_tint = 0.55
+	corpo.material_override = _bolha_material
+	corpo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_bolha.add_child(corpo)
+	# Olhinhos escuros fofos com ponto de brilho (à frente, +Z local).
+	var mat_olho := StandardMaterial3D.new()
+	mat_olho.albedo_color = Color(0.07, 0.08, 0.14, 1.0)
+	mat_olho.roughness = 0.15
+	mat_olho.emission_enabled = true
+	mat_olho.emission = Color(0.25, 0.35, 0.55)
+	mat_olho.emission_energy_multiplier = 0.3
+	var malha_olho := SphereMesh.new()
+	malha_olho.radius = 0.065
+	malha_olho.height = 0.13
+	malha_olho.radial_segments = 12
+	malha_olho.rings = 6
+	var mat_brilho := StandardMaterial3D.new()
+	mat_brilho.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat_brilho.albedo_color = Color(1.0, 1.0, 1.0, 0.95)
+	var malha_brilho := SphereMesh.new()
+	malha_brilho.radius = 0.022
+	malha_brilho.height = 0.044
+	malha_brilho.radial_segments = 8
+	malha_brilho.rings = 4
+	for lado: float in [-1.0, 1.0]:
+		var olho := MeshInstance3D.new()
+		olho.name = "OlhoE" if lado < 0.0 else "OlhoD"
+		olho.mesh = malha_olho
+		olho.material_override = mat_olho
+		olho.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		olho.scale = Vector3(1.0, 1.25, 0.7)
+		olho.position = Vector3(0.16 * lado, 0.22, 0.38)
+		olho.rotation.y = 0.35 * lado
+		_bolha.add_child(olho)
+		var brilho := MeshInstance3D.new()
+		brilho.name = "BrilhoOlho"
+		brilho.mesh = malha_brilho
+		brilho.material_override = mat_brilho
+		brilho.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		brilho.position = Vector3(0.025 * lado, 0.05, 0.058)
+		olho.add_child(brilho)
+	# Halo/aura colorida suave ao redor (aditivo) para diferenciar quem caiu.
+	var aura := MeshInstance3D.new()
+	aura.name = "Aura"
+	var esfera_aura := SphereMesh.new()
+	esfera_aura.radius = 0.72
+	esfera_aura.height = 1.44
+	esfera_aura.radial_segments = 18
+	esfera_aura.rings = 9
+	var mat_aura := StandardMaterial3D.new()
+	mat_aura.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat_aura.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat_aura.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat_aura.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat_aura.albedo_color = Color(cor_aura.r, cor_aura.g, cor_aura.b, 0.12)
+	aura.mesh = esfera_aura
+	aura.material_override = mat_aura
+	aura.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	aura.position = Vector3(0.0, 0.02, 0.0)
+	_bolha.add_child(aura)
+	var luz := OmniLight3D.new()
+	luz.name = "LuzFantasma"
+	luz.light_color = cor_aura
+	luz.light_energy = 0.7
+	luz.omni_range = 2.6
+	luz.position = Vector3(0.0, 0.15, 0.0)
+	_bolha.add_child(luz)
+	_bolha.position = Vector3(0.0, BOLHA_ALTURA, 0.0)
+
+
+## Malha do fantasma (superfície de revolução): topo arredondado, corpo afunilando e cauda com 4 pontas.
+func _construir_malha_fantasma() -> ArrayMesh:
+	var perfis: Array[Vector2] = [
+		Vector2(0.02, 0.56), Vector2(0.14, 0.54), Vector2(0.26, 0.48), Vector2(0.35, 0.39),
+		Vector2(0.41, 0.28), Vector2(0.44, 0.15), Vector2(0.44, 0.0), Vector2(0.42, -0.14),
+		Vector2(0.38, -0.27), Vector2(0.33, -0.38), Vector2(0.28, -0.47), Vector2(0.23, -0.53),
+	]
+	var segs: int = 20
+	var n_perfis: int = perfis.size()
+	var aneis: Array = []
+	var normais: Array = []
+	for i in range(n_perfis):
+		var r0: float = perfis[i].x
+		var y0: float = perfis[i].y
+		var anterior: Vector2 = perfis[maxi(i - 1, 0)]
+		var proximo: Vector2 = perfis[mini(i + 1, n_perfis - 1)]
+		var dy: float = proximo.y - anterior.y
+		var dr: float = proximo.x - anterior.x
+		var inclinacao: float = 0.0
+		if absf(dy) > 0.0001:
+			inclinacao = clampf(-dr / dy, -2.5, 2.5)
+		var onda_peso: float = clampf((-0.12 - y0) / 0.42, 0.0, 1.0)
+		var anel := PackedVector3Array()
+		var anel_n := PackedVector3Array()
+		for j in range(segs + 1):
+			var theta: float = TAU * float(j) / float(segs)
+			var r: float = r0 * (1.0 + 0.24 * onda_peso * sin(theta * 4.0))
+			var y: float = y0
+			if i == n_perfis - 1:
+				y -= 0.10 * (0.5 + 0.5 * sin(theta * 4.0 + PI * 0.5))
+			anel.append(Vector3(cos(theta) * r, y, sin(theta) * r))
+			anel_n.append(Vector3(cos(theta), inclinacao, sin(theta)).normalized())
+		aneis.append(anel)
+		normais.append(anel_n)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var topo := Vector3(0.0, 0.585, 0.0)
+	var base_c := Vector3(0.0, -0.36, 0.0)
+	for i in range(n_perfis - 1):
+		var a: PackedVector3Array = aneis[i]
+		var b: PackedVector3Array = aneis[i + 1]
+		var na: PackedVector3Array = normais[i]
+		var nb: PackedVector3Array = normais[i + 1]
+		for j in range(segs):
+			_vertice_fantasma(st, a[j], na[j])
+			_vertice_fantasma(st, b[j], nb[j])
+			_vertice_fantasma(st, a[j + 1], na[j + 1])
+			_vertice_fantasma(st, a[j + 1], na[j + 1])
+			_vertice_fantasma(st, b[j], nb[j])
+			_vertice_fantasma(st, b[j + 1], nb[j + 1])
+	var topo_a: PackedVector3Array = aneis[0]
+	var topo_n: PackedVector3Array = normais[0]
+	var base_a: PackedVector3Array = aneis[n_perfis - 1]
+	var base_n: PackedVector3Array = normais[n_perfis - 1]
+	for j in range(segs):
+		_vertice_fantasma(st, topo, Vector3.UP)
+		_vertice_fantasma(st, topo_a[j + 1], topo_n[j + 1])
+		_vertice_fantasma(st, topo_a[j], topo_n[j])
+		_vertice_fantasma(st, base_c, Vector3.DOWN)
+		_vertice_fantasma(st, base_a[j], base_n[j])
+		_vertice_fantasma(st, base_a[j + 1], base_n[j + 1])
+	return st.commit()
+
+
+func _vertice_fantasma(st: SurfaceTool, pos: Vector3, normal: Vector3) -> void:
+	st.set_normal(normal)
+	st.add_vertex(pos)
+
+
+# --- Invencibilidade e ataques que revivem a bolha ----------------------------------------------
+
+func _atualizar_invencibilidade(delta: float) -> void:
+	if _invuln_timer > 0.0:
+		_invuln_timer = maxf(0.0, _invuln_timer - delta)
+		_tempo_piscar += delta
+	if model_pivot != null and not _em_bolha:
+		if _invuln_timer > 0.0:
+			model_pivot.visible = int(_tempo_piscar * 14.0) % 2 == 0
+		elif not model_pivot.visible:
+			model_pivot.visible = true
+
+
+## Ataques corpo a corpo do parceiro também revivem a bolha (caixa à frente do golpe).
+func _reviver_bolhas_caixa(centro: Vector3, frente: Vector3, tamanho: Vector3) -> void:
+	if not is_inside_tree():
+		return
+	var base := Basis.IDENTITY
+	if frente.length_squared() > 0.0001:
+		base = Basis.looking_at(frente, Vector3.UP)
+	for no in get_tree().get_nodes_in_group("players"):
+		var outro := no as PlayerController
+		if outro == null or outro == self or not is_instance_valid(outro) or not outro.esta_em_bolha():
+			continue
+		var dif: Vector3 = outro.global_position + Vector3(0.0, BOLHA_ALTURA, 0.0) - centro
+		var local: Vector3 = base.inverse() * dif
+		if absf(local.x) <= tamanho.x * 0.5 + 0.6 and absf(local.y) <= tamanho.y * 0.5 + 0.6 and absf(local.z) <= tamanho.z * 0.5 + 0.6:
+			outro.reviver()
+
+
+## Ataques em área (Pisada, Coroa, Chuva de Raios) também revivem a bolha.
+func _reviver_bolhas_esfera(centro: Vector3, raio: float) -> void:
+	if not is_inside_tree():
+		return
+	for no in get_tree().get_nodes_in_group("players"):
+		var outro := no as PlayerController
+		if outro == null or outro == self or not is_instance_valid(outro) or not outro.esta_em_bolha():
+			continue
+		if (outro.global_position + Vector3(0.0, BOLHA_ALTURA, 0.0)).distance_to(centro) <= raio + 0.6:
+			outro.reviver()

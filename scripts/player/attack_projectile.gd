@@ -98,6 +98,9 @@ func _usar_visual_virote(cor: Color) -> void:
 func _physics_process(delta: float) -> void:
 	if not _ativo:
 		return
+	# Orbe/virote acertando a bolha do parceiro no Co-op revive com corações.
+	if _acertar_bolha():
+		return
 	var passo: float = _velocidade * delta
 	global_position += _direcao * passo
 	_distancia += passo
@@ -121,6 +124,21 @@ func _on_body_entered(corpo: Node3D) -> void:
 	var cor: Color = _material.albedo_color if _material != null else Color(1.0, 0.8, 0.4)
 	PuzzleFx.criar_explosao(get_parent(), global_position, cor, 10 if pesado else 5, 2.6, 0.06, 0.3)
 	queue_free()
+
+
+## Verdadeiro se o projétil encostou numa bolha (jogador em bolha) e o reviveu.
+func _acertar_bolha() -> bool:
+	if not is_inside_tree():
+		return false
+	for no in get_tree().get_nodes_in_group("players"):
+		var jogador := no as PlayerController
+		if jogador == null or not is_instance_valid(jogador) or not jogador.esta_em_bolha():
+			continue
+		if (jogador.global_position + Vector3(0.0, 0.75, 0.0)).distance_to(global_position) <= 0.85:
+			jogador.reviver()
+			_dissipar()
+			return true
+	return false
 
 
 func _dissipar() -> void:

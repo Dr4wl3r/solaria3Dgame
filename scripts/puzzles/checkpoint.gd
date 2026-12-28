@@ -26,6 +26,7 @@ var _mat_anel: StandardMaterial3D
 var _luz: OmniLight3D
 var _tempo: float = 0.0
 var _pulso: float = 0.0
+var _cooldown_cura: float = 0.0
 
 
 func _ready() -> void:
@@ -91,6 +92,8 @@ func _process(delta: float) -> void:
 	_tempo += delta
 	if _pulso > 0.0:
 		_pulso = maxf(0.0, _pulso - delta)
+	if _cooldown_cura > 0.0:
+		_cooldown_cura = maxf(0.0, _cooldown_cura - delta)
 	var escala: float = 1.0
 	var altura: float = CRISTAL_Y
 	if ativo:
@@ -108,15 +111,32 @@ func _process(delta: float) -> void:
 
 
 func _on_body_entered(corpo: Node3D) -> void:
-	if ativo or not (corpo is PlayerController):
+	var jogador := corpo as PlayerController
+	if jogador == null:
 		return
-	ativo = true
-	_pulso = DURACAO_PULSO
-	_aplicar_visual_ativo()
-	var pai: Node = get_parent()
-	if pai != null:
-		PuzzleFx.criar_explosao(pai, global_position + Vector3(0.0, 0.5, 0.0), cor_ouro, 10, 2.6, 0.07, 0.45)
-	ativado.emit(self)
+	if not ativo:
+		ativo = true
+		_pulso = DURACAO_PULSO
+		_aplicar_visual_ativo()
+		var pai: Node = get_parent()
+		if pai != null:
+			PuzzleFx.criar_explosao(pai, global_position + Vector3(0.0, 0.5, 0.0), cor_ouro, 10, 2.6, 0.07, 0.45)
+		ativado.emit(self)
+	_curar_jogador(jogador)
+
+
+## Encostar no Checkpoint também restaura a vida até o máximo (com folga para não repetir efeito).
+## Não cura no instante do respawn: a queda continua custando corações até o jogador encostar de novo.
+func _curar_jogador(jogador: PlayerController) -> void:
+	if _cooldown_cura > 0.0 or not is_instance_valid(jogador):
+		return
+	if jogador.tempo_desde_respawn() < 1.0:
+		return
+	if jogador.heal_max():
+		_cooldown_cura = 0.6
+		var pai: Node = get_parent()
+		if pai != null:
+			PuzzleFx.criar_explosao(pai, jogador.global_position + Vector3(0.0, 0.9, 0.0), cor_ativa, 10, 2.2, 0.06, 0.4)
 
 
 ## A arena chama ao trocar o checkpoint vigente: o anterior apaga (mas continua visitado) e o novo acende.
