@@ -160,7 +160,8 @@ const DURACAO_GESTO_STOMP: float = 0.62
 @export_range(0.0, 1.0) var shadow_opacity: float = 0.55
 
 @export_category("Segurança")
-## Abaixo desta altura o jogador volta à posição inicial (caiu do mapa).
+## Abaixo desta altura o jogador volta ao último Checkpoint ativo (ou à posição inicial): rede de
+## segurança caso passe pela KillZone.
 @export var fall_reset_y: float = -12.0
 
 @onready var collision_shape: CollisionShape3D = $CollisionShape3D
@@ -169,6 +170,7 @@ const DURACAO_GESTO_STOMP: float = 0.62
 
 var _prefixo: String = "p1_"
 var _posicao_inicial: Vector3 = Vector3.ZERO
+var _ponto_respawn: Vector3 = Vector3.ZERO
 var _modelo: Node3D
 var _esqueleto: Skeleton3D
 var _anim_player: AnimationPlayer
@@ -270,6 +272,7 @@ var _pose_agarrao: float = 0.0
 func _ready() -> void:
 	_prefixo = "p%d_" % player_id
 	_posicao_inicial = global_position
+	_ponto_respawn = _posicao_inicial
 	_jump_velocity = 2.0 * jump_height / jump_time_to_peak
 	_gravity_rise = 2.0 * jump_height / (jump_time_to_peak * jump_time_to_peak)
 	_gravity_fall = 2.0 * jump_height / (jump_time_to_descent * jump_time_to_descent)
@@ -961,8 +964,37 @@ func _aplicar_pulo_e_gravidade(delta: float) -> void:
 func _verificar_queda_no_vazio() -> void:
 	if global_position.y >= fall_reset_y:
 		return
-	global_position = _posicao_inicial
+	voltar_ao_checkpoint()
+
+
+## Salva o ponto de respawn vindo do último Checkpoint ativo da arena (Co-op e Solo).
+func definir_ponto_respawn(ponto: Vector3) -> void:
+	_ponto_respawn = ponto
+
+
+## Respawn no último Checkpoint ativo (ou na posição inicial): zera velocidade, solta caixa e
+## levitação em andamento, limpa gestos/arma e dá um pulso suave ao reaparecer.
+func voltar_ao_checkpoint() -> void:
+	if not is_inside_tree():
+		return
+	global_position = _ponto_respawn + Vector3(0.0, 0.05, 0.0)
 	velocity = Vector3.ZERO
+	_resetar_estado_apos_queda()
+	_squash_modelo(0.86, 1.16, 0.2)
+	_current_anim = &""
+	_play(&"Idle_A")
+	# Arma volta ao estado padrão (Linki: espada nas costas; Bram: machado na mão) para nunca travar.
+	if role == PlayerRole.SOLO_RANGER:
+		_empunhada = false
+		_colocar_arma_nas_costas()
+	elif _encaixe_costas != null and _arma != null and not _arma_na_mao:
+		_colocar_arma_na_mao()
+	var pai: Node = get_parent()
+	if pai != null:
+		PuzzleFx.criar_explosao(pai, global_position + Vector3(0.0, 0.6, 0.0), Color(0.75, 0.95, 1.0), 8, 2.2, 0.06, 0.4)
+
+
+func _resetar_estado_apos_queda() -> void:
 	_air_time = 0.0
 	_coyote_timer = 0.0
 	_jump_buffer_timer = 0.0

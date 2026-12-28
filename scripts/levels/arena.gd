@@ -12,6 +12,7 @@ static var _modo_inicializado: bool = false
 @onready var _meta: SolariaCrystalGoal = $CristalEsmeralda
 
 var _jogadores_ativos: Array[PlayerController] = []
+var checkpoint_atual: Checkpoint = null
 var _prismas_coletados: int = 0
 var _total_prismas: int = 0
 var _fase_concluida: bool = false
@@ -30,6 +31,23 @@ func _ready() -> void:
 			_total_prismas += 1
 			(no as FragmentShard).collected.connect(_on_prisma_coletado)
 	hud.configurar_modo(_modo_solo, _total_prismas)
+	for no: Node in get_tree().get_nodes_in_group("checkpoint"):
+		if is_ancestor_of(no) and no is Checkpoint:
+			(no as Checkpoint).ativado.connect(_on_checkpoint_ativado)
+
+
+## Último Checkpoint tocado vira o ponto de respawn de todos os jogadores ativos (Co-op e Solo).
+func _on_checkpoint_ativado(checkpoint: Checkpoint) -> void:
+	if checkpoint_atual == checkpoint:
+		return
+	if checkpoint_atual != null and is_instance_valid(checkpoint_atual):
+		checkpoint_atual.definir_atual(false)
+	checkpoint_atual = checkpoint
+	checkpoint.definir_atual(true)
+	var ponto: Vector3 = checkpoint.get_ponto_respawn()
+	for jogador in _jogadores_ativos:
+		if is_instance_valid(jogador):
+			jogador.definir_ponto_respawn(ponto)
 
 
 func is_solo() -> bool:

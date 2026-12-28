@@ -10,6 +10,8 @@ extends CharacterBody3D
 @export var atrito: float = 8.0
 
 var _impulso: Vector3 = Vector3.ZERO
+var _posicao_inicial: Vector3 = Vector3.ZERO
+var _rotacao_inicial: float = 0.0
 var _malha: Node3D
 var _agarrador: PlayerController = null
 var _rotacao_agarre: float = 0.0
@@ -17,6 +19,9 @@ var _levitada: bool = false
 
 
 func _ready() -> void:
+	_posicao_inicial = global_position
+	_rotacao_inicial = rotation.y
+	_rotacao_agarre = _rotacao_inicial
 	var forma := get_node_or_null("CollisionShape3D") as CollisionShape3D
 	if forma == null:
 		forma = CollisionShape3D.new()
@@ -42,6 +47,19 @@ func esta_agarrada() -> bool:
 
 func esta_levitada() -> bool:
 	return _levitada
+
+
+## Chamado pela KillZone quando a caixa cai do mapa: solta mãos/levitação e devolve à origem.
+func voltar_para_inicio() -> void:
+	if _agarrador != null and is_instance_valid(_agarrador):
+		_agarrador.soltar_caixa_por_impulso(self)
+	_agarrador = null
+	_levitada = false
+	_impulso = Vector3.ZERO
+	velocity = Vector3.ZERO
+	rotation = Vector3(0.0, _rotacao_inicial, 0.0)
+	_rotacao_agarre = _rotacao_inicial
+	global_position = _posicao_inicial
 
 
 # --- Levitação (telecinese da Lyra) ---
