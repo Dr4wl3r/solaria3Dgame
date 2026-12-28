@@ -9,3 +9,11 @@ builds/
 # Arquivos temporários do SO
 Thumbs.db
 .DS_Store
+
+# Claude Code / template de estúdio (arquivos locais e temporários)
+.claude/settings.local.json
+.claude/worktrees/
+.claude/agent-memory/
+project.local.yaml
+production/session-logs/
+production/session-state/

@@ -170,3 +170,11 @@ Sempre que alterar cenas ou scripts, na resposta:
 - Rodar o projeto pelo terminal: `godot --path C:/ProjetoCoop3D` (ou F5 no editor).
 - Validar o `project.godot` sem abrir a interface: `godot --headless --path C:/ProjetoCoop3D --editor --quit`.
 - Neste repositório, o Git ignora `.godot/`, `*.translation`, `export/`, `builds/`, `Thumbs.db` e `.DS_Store`.
+
+## Fluxos opcionais do estúdio (template em `.claude/`)
+
+- `/balance-check` — balanceamento/economia (chefes, dano, custos); apoia-se nos agentes `economy-designer` e `systems-designer`.
+- `/quick-design` — spec leve para ajustes de mecânica/tuning; `/playtest-report` — relatório de playtest.
+- `/code-review` — revisão de arquitetura/GDScript (chama os agentes `godot-specialist` e `godot-gdscript-specialist`).
+- `/bug-report` e `/bug-triage` — registro e triagem de bugs em `production/qa/`.
+- Nada aqui altera as regras acima; em conflito, vale este CLAUDE.md.
