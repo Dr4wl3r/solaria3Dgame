@@ -92,12 +92,15 @@ func _montar_colisor() -> void:
 	if not achou:
 		return
 	_altura = maxf(caixa.size.y, 0.5)
+	# A forma fixa do Chest.tscn já cobre o corpo inteiro do baú; só cria uma se a cena não tiver.
+	if has_node("Colisao"):
+		return
 	var forma := CollisionShape3D.new()
 	forma.name = "Colisao"
 	var caixa3d := BoxShape3D.new()
-	caixa3d.size = Vector3(caixa.size.x * 0.94, caixa.size.y, caixa.size.z * 0.94)
+	caixa3d.size = Vector3(maxf(caixa.size.x, 0.8), maxf(caixa.size.y, 0.5) + 0.08, maxf(caixa.size.z, 0.8))
 	forma.shape = caixa3d
-	forma.position = Vector3(caixa.get_center().x, caixa.position.y + caixa.size.y * 0.5, caixa.get_center().z)
+	forma.position = Vector3(caixa.get_center().x, caixa.position.y + caixa3d.size.y * 0.5, caixa.get_center().z)
 	add_child(forma)
 
 
@@ -174,6 +177,10 @@ func _process(delta: float) -> void:
 		_luz.light_energy = 0.3 + 0.15 * sin(_tempo * 3.0) if not _aberto else 0.12
 	if _badge == null:
 		return
+	# Sumiu assim que começou a abrir (ou já estava aberto pelo save): nada de prompt preso.
+	if _aberto or _abrindo:
+		_badge.visible = false
+		return
 	var perto: PlayerController = _jogador_mais_proximo()
 	if perto == null:
 		_badge.visible = false
@@ -183,7 +190,8 @@ func _process(delta: float) -> void:
 		_badge.text = "Precisa de Chave"
 		_badge.modulate = Color(1.0, 0.62, 0.55)
 	else:
-		_badge.text = "[J] Abrir" if perto.role == PlayerController.PlayerRole.RANGED_MAGE else "[F] Abrir"
+		var teclas: Dictionary = ArenaHud.teclas_do_heroi(str(perto.get_status_habilidade().get("nome", "")), perto.control_slot)
+		_badge.text = "[%s] Abrir" % str(teclas.get("interacao", "E"))
 		_badge.modulate = Color(1.0, 0.94, 0.72)
 	_badge.position.y = _altura + 0.55 + 0.05 * sin(_tempo * 3.6)
 

@@ -1,15 +1,8 @@
-[gd_scene load_steps=63 format=3]
+[gd_scene load_steps=56 format=3]
 
 [ext_resource type="Script" path="res://scripts/camera/coop_camera.gd" id="1_camera"]
-[ext_resource type="PackedScene" path="res://scenes/player/Player.tscn" id="2_player"]
-[ext_resource type="PackedScene" path="res://assets/models/kaykit_adventurers/Characters/gltf/Barbarian.glb" id="3_barbarian"]
-[ext_resource type="PackedScene" path="res://assets/models/kaykit_adventurers/Characters/gltf/Mage.glb" id="4_mage"]
-[ext_resource type="PackedScene" path="res://assets/models/kaykit_adventurers/Assets/gltf/axe_2handed.gltf" id="5_axe"]
-[ext_resource type="PackedScene" path="res://assets/models/kaykit_adventurers/Assets/gltf/staff.gltf" id="6_staff"]
 [ext_resource type="Script" path="res://scripts/levels/arena.gd" id="7_arena"]
 [ext_resource type="Script" path="res://scripts/ui/arena_hud.gd" id="8_hud"]
-[ext_resource type="PackedScene" path="res://assets/models/kaykit_adventurers/Characters/gltf/Knight.glb" id="9_knight"]
-[ext_resource type="PackedScene" path="res://assets/models/kaykit_adventurers/Assets/gltf/sword_1handed.gltf" id="10_sword"]
 [ext_resource type="PackedScene" path="res://scenes/puzzles/PressurePlate.tscn" id="11_plate"]
 [ext_resource type="PackedScene" path="res://scenes/puzzles/DoorGate.tscn" id="12_gate"]
 [ext_resource type="PackedScene" path="res://scenes/puzzles/BreakableBlock.tscn" id="13_block"]
@@ -25,7 +18,6 @@
 [ext_resource type="PackedScene" path="res://assets/props/gltf/pillar.gltf" id="23_pillar"]
 [ext_resource type="PackedScene" path="res://assets/props/gltf/banner_patternA_blue.gltf" id="24_banner_azul"]
 [ext_resource type="PackedScene" path="res://assets/props/gltf/banner_shield_blue.gltf" id="25_banner_escudo"]
-[ext_resource type="PackedScene" path="res://assets/props/gltf/banner_blue.gltf" id="26_banner_simples"]
 [ext_resource type="PackedScene" path="res://assets/props/gltf/barrier_column.gltf" id="27_barreira"]
 [ext_resource type="PackedScene" path="res://assets/props/gltf/crates_stacked.gltf" id="28_caixotes"]
 [ext_resource type="PackedScene" path="res://assets/props/gltf/barrel_small_stack.gltf" id="30_barril_peq"]
@@ -241,37 +233,6 @@ mesh = SubResource("BoxMesh_dir")
 [node name="Colisao" type="CollisionShape3D" parent="PlataformaDir"]
 shape = SubResource("BoxShape3D_dir")
 
-[node name="Player1" parent="." instance=ExtResource("2_player")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.2, 0.05, 0)
-player_id = 1
-character_scene = ExtResource("3_barbarian")
-weapon_scene = ExtResource("5_axe")
-hand_bone_name = &"handslot.r"
-role = 0
-is_heavy = true
-special_cooldown = 1.2
-
-[node name="Player2" parent="." instance=ExtResource("2_player")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.2, 0.05, 0)
-player_id = 2
-character_scene = ExtResource("4_mage")
-weapon_scene = ExtResource("6_staff")
-hand_bone_name = &"handslot.r"
-role = 1
-special_cooldown = 2.2
-aim_indicator_color = Color(0.72, 0.9, 1, 0.9)
-aim_indicator_accent_color = Color(0.62, 0.5, 1, 0.95)
-
-[node name="Player3" parent="." instance=ExtResource("2_player")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.2, 0.05, 0)
-player_id = 1
-character_scene = ExtResource("9_knight")
-weapon_scene = ExtResource("10_sword")
-hand_bone_name = &"handslot.r"
-role = 2
-special_cooldown = 1.8
-attack_cooldown = 0.24
-
 [node name="CoopCamera" type="Camera3D" parent="."]
 current = true
 fov = 50.0
@@ -329,7 +290,6 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -2.7)
 required_signals = 2
 signal_sources = [NodePath("../BotaoPesado"), NodePath("../BotaoFixo")]
 tamanho = Vector3(5.6, 3, 0.5)
-altura_batente = 3.4
 
 [node name="PortaoCristal" parent="." instance=ExtResource("12_gate")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.4, -9.9)
@@ -413,7 +373,7 @@ script = ExtResource("42_prop_solido")
 [node name="Modelo" parent="Cenario/Borda/PilarNorteDir" instance=ExtResource("23_pillar")]
 
 [node name="EstandarteNorteEsq" type="StaticBody3D" parent="Cenario/Borda"]
-position = Vector3(-3.6, 0, -14.9)
+position = Vector3(-3.6, 0, -15.55)
 rotation_degrees = Vector3(0, 180, 0)
 scale = Vector3(0.8, 0.8, 0.8)
 collision_layer = 1
@@ -423,7 +383,7 @@ script = ExtResource("42_prop_solido")
 [node name="Modelo" parent="Cenario/Borda/EstandarteNorteEsq" instance=ExtResource("24_banner_azul")]
 
 [node name="EstandarteNorteDir" type="StaticBody3D" parent="Cenario/Borda"]
-position = Vector3(3.6, 0, -14.9)
+position = Vector3(3.6, 0, -15.55)
 rotation_degrees = Vector3(0, 180, 0)
 scale = Vector3(0.78, 0.78, 0.78)
 collision_layer = 1
@@ -431,16 +391,6 @@ collision_mask = 0
 script = ExtResource("42_prop_solido")
 
 [node name="Modelo" parent="Cenario/Borda/EstandarteNorteDir" instance=ExtResource("25_banner_escudo")]
-
-[node name="PilarNoroeste" type="StaticBody3D" parent="Cenario/Borda"]
-position = Vector3(-14.4, 0, -11.2)
-rotation_degrees = Vector3(0, 0, 0)
-scale = Vector3(0.95, 0.95, 0.95)
-collision_layer = 1
-collision_mask = 0
-script = ExtResource("42_prop_solido")
-
-[node name="Modelo" parent="Cenario/Borda/PilarNoroeste" instance=ExtResource("23_pillar")]
 
 [node name="PilarNordeste" type="StaticBody3D" parent="Cenario/Borda"]
 position = Vector3(14.4, 0, -11.2)
@@ -471,26 +421,6 @@ collision_mask = 0
 script = ExtResource("42_prop_solido")
 
 [node name="Modelo" parent="Cenario/Borda/PilarSudeste" instance=ExtResource("23_pillar")]
-
-[node name="EstandarteOeste" type="StaticBody3D" parent="Cenario/Borda"]
-position = Vector3(-14.2, 0, -1)
-rotation_degrees = Vector3(0, 90, 0)
-scale = Vector3(0.75, 0.75, 0.75)
-collision_layer = 1
-collision_mask = 0
-script = ExtResource("42_prop_solido")
-
-[node name="Modelo" parent="Cenario/Borda/EstandarteOeste" instance=ExtResource("26_banner_simples")]
-
-[node name="EstandarteLeste" type="StaticBody3D" parent="Cenario/Borda"]
-position = Vector3(14.2, 0, -1)
-rotation_degrees = Vector3(0, -90, 0)
-scale = Vector3(0.75, 0.75, 0.75)
-collision_layer = 1
-collision_mask = 0
-script = ExtResource("42_prop_solido")
-
-[node name="Modelo" parent="Cenario/Borda/EstandarteLeste" instance=ExtResource("24_banner_azul")]
 
 [node name="BarreiraSul1" type="StaticBody3D" parent="Cenario/Borda"]
 position = Vector3(-8.6, 0, 13.2)

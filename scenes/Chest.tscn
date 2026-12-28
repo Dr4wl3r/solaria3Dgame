@@ -1,10 +1,17 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene load_steps=4 format=3]
 
 [ext_resource type="Script" path="res://scripts/puzzles/chest.gd" id="1_chest"]
 [ext_resource type="PackedScene" path="res://assets/props/gltf/chest.gltf" id="2_model"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_chest"]
+size = Vector3(1.1, 0.7, 1.24)
 
 [node name="Chest" type="StaticBody3D"]
 collision_layer = 1
 collision_mask = 0
 script = ExtResource("1_chest")
 modelo_scene = ExtResource("2_model")
+
+[node name="Colisao" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.35, 0.22)
+shape = SubResource("BoxShape3D_chest")

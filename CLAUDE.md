@@ -1,6 +1,6 @@
 # ProjetoCoop3D
 
-Jogo 3D co-op local para 2 jogadores, inspirado em Super Mario 3D World.
+Action-RPG de Fases 3D, **Solo-first com Co-op local opcional** (2 jogadores), inspirado em Super Mario 3D World / Minecraft Dungeons e com menu/UI de alto contraste estilo Absolum.
 Godot 4 (4.8, Forward Plus, Jolt Physics). O editor está em português.
 
 ## História e colecionáveis
@@ -8,7 +8,10 @@ Godot 4 (4.8, Forward Plus, Jolt Physics). O editor está em português.
 Cânone completo em [`docs/HISTORIA.md`](docs/HISTORIA.md) (Reino de Solária, elenco e as 6 ilhas). Resumo:
 
 - **Reino de Solária** dividido após a explosão do **Coração de Solária** (6 facetas).
-- **Dois modos com as mesmas fases:** **Co-op** (Bram — `Barbarian.glb` + `axe_2handed.gltf`, P1 — e Lyra — `Mage.glb` + `staff.gltf`, P2) e **Solo** (Linki — `Knight.glb` + `sword_1handed.gltf` —, o Guardião das Fronteiras: Corte Ágil de Espada, Chuva de Raios de Cristais e os **Totens de Solária** — marcos de pedra e cristal azul-ciano usados pelos antigos patrulheiros do reino, no lugar do antigo "Eco de Solária").
+- **Solo-first com Co-op local opcional; os 3 heróis (Bram, Lyra, Linki) são selecionáveis em ambos os modos** (Tela de Título → seleção → fase). O herói **não** é preso à vaga de controle (P1/P2):
+  - **Bram** — `Barbarian.glb` + `axe_2handed.gltf`: Golpe Pesado e Pisada Pesada (quebra caixas e atordoa em área).
+  - **Lyra** — `Mage.glb` + `staff.gltf`: Orbe Mágico (com lock-on) e Coroa de Cristais (protege quem estiver no raio).
+  - **Linki** — `Knight.glb` + `sword_1handed.gltf`, o Guardião das Fronteiras: Corte Ágil de Espada, Chuva de Raios de Cristais e os **Totens de Solária** (marcos de pedra e cristal azul-ciano usados pelos antigos patrulheiros do reino).
 - **Cristal da Ilha** (ex.: Cristal de Esmeralda na Ilha 1): selo/ícone de chefe vencido — não é mais coleta de fim de fase; a fase termina ao atravessar o Portal.
 - **Fragmentos Menores / Prismas Secretos**: no pivot, **1 Prisma Secreto por fase** (no baú secreto).
 
@@ -19,7 +22,11 @@ Solária é um **Action-RPG de Fases Co-op local** (estilo Minecraft Dungeons / 
 - **Não criar** mapas abertos, ilhas contínuas nem exploração livre: cada Reino é uma fase curta (3 áreas + chefe), ligada por **portões que trancam ao entrar e abrem ao zerar a onda/puzzle**.
 - Loop oficial: **Hub (Acampamento: Checkpoint + Mercador/Forja + Portal) → Fase (5–8 min) → Chefe do Reino → próximo Reino**. A meta é um jogo curto, polido e terminável em dupla.
 - **Moeda única oficial: `Coins`** (substitui "Lascas de Sol"), usada só no Mercador/Forja.
-- **Congelados para novas features até depois do M4, mas NÃO remover do código existente** (serve para testar em solo no F5): Modo Solo/Linki, Totens de Solária e Chuva de Raios de Cristais.
+- **Modos:** Solo-first com Co-op local opcional; **Bram, Lyra e Linki são selecionáveis em ambos os modos**. No Co-op os heróis da dupla são únicos (duplicata bloqueada; escolher o herói do parceiro troca as vagas dos dois).
+- **Herói × vaga de controle:** `character_id` (`"bram"`, `"lyra"`, `"linki"`) define papel, modelo, arma e cooldowns; `control_slot` (`1` → `p1_*`, `2` → `p2_*`) define a entrada. O mouse pertence à vaga 1: um Linki na vaga 2 ataca com `p2_attack` e mira pela direção do personagem, sem roubar o mouse do P1. Definições centralizadas em `scripts/core/hero_catalog.gd` (`HeroCatalog`); seleção salva em `GameState.p1_hero` / `GameState.p2_hero`.
+- **Linki, Totens de Solária e Chuva de Raios de Cristais deixam de ser congelados:** são as habilidades de um herói jogável em qualquer modo (e continuam úteis para testar em solo no F5).
+- **Direção visual de menu/UI (estilo Absolum):** minimalista e de alto contraste — fundo azul-noite/obsidiana com brilho âmbar/dourado, tipografia marcante, menu só em texto com marcador `◆` (sem caixas/botões pesados) e palco 3D em tempo real com os heróis em destaque à direita, iluminados por *rim light* na cor de cada um.
+- **Pilares de combate (estilo Absolum — direção registrada, a implementar após M1–M3):** (1) **Combo de 3 golpes** encadeados; (2) **Esquiva Perfeita** — janela curta no início da esquiva que anula o dano e devolve um contra-ataque; (3) **Especial por agressão** — a carga do especial sobe ao acertar/aparar, além da recarga; (4) **Bênçãos pós-onda** — ao zerar cada onda, escolher 1 bênção curta (dano, vida, recarga).
 - **Fora de escopo até depois do M4** (não implementar): 3 Prismas por fase, Cristal da Ilha como coleta de fim de fase, Pulso de Solária, Núcleo do Guardião, árvore de talentos, Fantasma co-op.
 - Colecionáveis por fase: **Estilhaços (X/4)** e **1 Prisma Secreto** no baú secreto; **2 baús** (normal e secreto); **`nivel_arma` Nv 1–3** com **+25% de dano por nível (`1.0 / 1.25 / 1.5`)**, comprado na Forja.
 - Os 6 Reinos = 6 capítulos, cada um com um estandarte de cor do pack (`banner_pattern*_{green,red,blue,brown,white,yellow}.gltf`); Selva da Bruma usa marrom.
@@ -67,10 +74,18 @@ scenes/
 scripts/
   autoload/           singletons (registrar em Projeto > Configurações > Globais)
   camera/             câmera
+  combat/             efeitos de combate (CombatFx)
+  core/               autoloads e dados (GameState, SfxManager, HeroCatalog)
   enemies/            lógica de inimigos
-  player/             lógica de jogadores
+  levels/             coordenação de fase/arena
+  pickups/            coletáveis
+  player/             lógica de jogadores (PlayerController = herói × vaga de controle)
   puzzles/            lógica de puzzles
+  ui/                 Tela de Título, seleção de heróis, HUD
+  vfx/                shaders e efeitos visuais
 ```
+
+A cena principal é `scenes/TitleScreen.tscn` (menu → seleção de herói → `scenes/levels/TestArena.tscn`). A `TestArena` lê `GameState.modo_de_jogo`, `p1_hero` e `p2_hero` e instancia os `Player.tscn` conforme a escolha — não há mais `Player1/Player2/Player3` fixos na cena.
 
 Pastas vazias são mantidas no Git com arquivos `.gitkeep` (o Godot ignora arquivos que começam com `.`).
 
@@ -88,6 +103,12 @@ Todas as ações têm prefixo do jogador: **`p1_`** (Jogador 1, Joypad Device 0)
 | `*_attack`   | F          | Botão X (2)              | K                   | Botão X (2)              |
 | `*_special`  | G          | Botão Y (3)              | L                   | Botão Y (3)              |
 | `*_interact` | E          | Botão B (1)              | J                   | Botão B (1)              |
+| `*_potion`   | Q          | —                        | P                   | —                        |
+| `*_dash`     | Shift ou C | Botão 10 (ombro)         | O ou /              | Botão 10 (ombro)         |
+| `*_sobe`     | R          | —                        | I                   | —                        |
+| `*_desce`    | T          | —                        | U                   | —                        |
+
+**Linki (Corte Ágil / Chuva de Raios):** o mouse é da vaga 1 — `P1 Linki` ataca com **Clique Esq.** ou `F` (`p1_attack`) e mira a Chuva com **Segurar Clique Dir.** ou `G` (`p1_special`); o toque em `F` perto de uma caixa agarra em vez de atacar. `P2 Linki` não usa mouse: ataca com `K` (`p2_attack`) e mira com `L` (`p2_special`) pela direção do personagem. As ações legadas `solo_attack`/`solo_special` (`J`/`K`) continuam valendo **só** como atalho extra do P1 Linki quando o modo é Solo. `*_sobe`/`*_desce` movem o objeto levitado pela Lyra (`I`/`U` no P2, `R`/`T` no P1).
 
 Leitura no código (exemplo para o jogador 1):
 

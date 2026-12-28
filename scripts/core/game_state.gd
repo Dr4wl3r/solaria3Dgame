@@ -1,7 +1,8 @@
 extends Node
-## Autoload "GameState": economia e progresso compartilhados entre Bram e Lyra no Co-op (e o Linki
-## no Solo). Guarda Coins (moeda), Poções, Estilhaços de Coração, nível de arma, chaves, baús e
-## compras, salva/carrega em JSON local (user://solaria_save.json) e avisa a HUD por sinais.
+## Autoload "GameState": economia e progresso compartilhados entre os heróis da dupla (Bram, Lyra e
+## Linki são jogáveis em qualquer modo/vaga). Guarda Coins (moeda), Poções, Estilhaços de Coração,
+## nível de arma (Forja Nv 1–3), chaves, baús e compras, salva/carrega em JSON local
+## (user://solaria_save.json) e avisa a HUD por sinais.
 
 signal coins_alteradas(coins: int)
 signal pocoes_alteradas(pocoes: int, max_pocoes: int)
@@ -15,8 +16,8 @@ const POCOES_INICIAIS: int = 1
 const POCAO_CURA_CORACOES: int = 2
 ## Estilhaços de Coração necessários para +1 coração máximo permanente.
 const ESTILHACOS_POR_CORACAO: int = 4
-## Multiplicador de dano por nível de arma (índice = nivel_arma - 1; nível máximo = 4).
-const MULTIPLICADORES_DANO: Array[float] = [1.0, 1.35, 1.75, 2.2]
+## Multiplicador de dano por nível de arma da Forja (índice = nivel_arma - 1): Nv 1–3, +25% por nível.
+const MULTIPLICADORES_DANO: Array[float] = [1.0, 1.25, 1.5]
 const REINO_INICIAL: int = 1
 const MODO_COOP: String = "coop"
 const MODO_SOLO: String = "solo"
@@ -35,7 +36,12 @@ var chaves: int = 0
 var baus_abertos: Dictionary = {}
 var compras_feitas: Dictionary = {}
 var reino_atual: int = REINO_INICIAL
-var modo_de_jogo: String = MODO_COOP
+## Modo escolhido no Título (Solo-first: Solo é o padrão) e heróis por vaga de controle.
+var modo_de_jogo: String = MODO_SOLO
+## Herói do P1 (vaga 1): "bram" por padrão; também aceita "lyra" ou "linki". Independente do modo.
+var p1_hero: String = HeroCatalog.PADRAO_COOP_P1
+## Herói do P2 (vaga 2), usado só no Co-op (sempre diferente de p1_hero no Co-op).
+var p2_hero: String = HeroCatalog.PADRAO_P2
 
 
 func _ready() -> void:
@@ -167,6 +173,35 @@ func definir_modo_de_jogo(modo: String) -> void:
 	modo_de_jogo = MODO_SOLO if modo == MODO_SOLO else MODO_COOP
 
 
+## Escolha feita na tela de seleção: modo + herói de cada vaga (normaliza ids e a dupla).
+func definir_selecao(modo: String, heroi_p1: String, heroi_p2: String) -> void:
+	definir_modo_de_jogo(modo)
+	p1_hero = HeroCatalog.normalizar(heroi_p1)
+	p2_hero = HeroCatalog.normalizar(heroi_p2)
+	garantir_selecao_para_modo()
+
+
+## Conserta a seleção ao carregar/voltar para um modo: heróis válidos e, no Co-op, sem duplicata.
+func garantir_selecao_para_modo() -> void:
+	p1_hero = HeroCatalog.normalizar(p1_hero)
+	p2_hero = HeroCatalog.normalizar(p2_hero)
+	if modo_de_jogo == MODO_COOP and p2_hero == p1_hero:
+		p2_hero = HeroCatalog.PADRAO_P2 if HeroCatalog.PADRAO_P2 != p1_hero else HeroCatalog.outro(p1_hero)
+
+
+## Existe save em disco (habilita "Continuar" e define se o título recria o arquivo)?
+func tem_save() -> bool:
+	return FileAccess.file_exists(CAMINHO_SAVE)
+
+
+## Texto curto do save para o "Continuar" do título: "Solo · Linki" ou "Co-op · Lyra + Bram".
+func rotulo_selecao() -> String:
+	var nome_p1: String = HeroCatalog.nome(p1_hero)
+	if modo_de_jogo == MODO_SOLO:
+		return "Solo · %s" % nome_p1
+	return "Co-op · %s + %s" % [nome_p1, HeroCatalog.nome(p2_hero)]
+
+
 # --- Progresso e persistência -----------------------------------------------------------------
 
 func resetar_progresso() -> void:
@@ -199,6 +234,8 @@ func salvar() -> bool:
 		"compras_feitas": compras_feitas,
 		"reino_atual": reino_atual,
 		"modo_de_jogo": modo_de_jogo,
+		"p1_hero": p1_hero,
+		"p2_hero": p2_hero,
 	}
 	var arquivo: FileAccess = FileAccess.open(CAMINHO_SAVE, FileAccess.WRITE)
 	if arquivo == null:
@@ -235,7 +272,12 @@ func carregar() -> bool:
 	nivel_arma = clampi(_inteiro(dados.get("nivel_arma"), 1), 1, MULTIPLICADORES_DANO.size())
 	chaves = maxi(0, _inteiro(dados.get("chaves"), 0))
 	reino_atual = maxi(1, _inteiro(dados.get("reino_atual"), REINO_INICIAL))
-	modo_de_jogo = MODO_SOLO if str(dados.get("modo_de_jogo", MODO_COOP)) == MODO_SOLO else MODO_COOP
+	modo_de_jogo = MODO_SOLO if str(dados.get("modo_de_jogo", MODO_SOLO)) == MODO_SOLO else MODO_COOP
+	# Saves antigos não têm heróis: Solo começa em Bram; Co-op começa com a dupla clássica Bram + Lyra.
+	var p1_padrao: String = HeroCatalog.PADRAO_SOLO if modo_de_jogo == MODO_SOLO else HeroCatalog.PADRAO_COOP_P1
+	p1_hero = HeroCatalog.normalizar(str(dados.get("p1_hero", ""))) if dados.has("p1_hero") else p1_padrao
+	p2_hero = HeroCatalog.normalizar(str(dados.get("p2_hero", ""))) if dados.has("p2_hero") else HeroCatalog.PADRAO_P2
+	garantir_selecao_para_modo()
 	baus_abertos = _dicionario(dados.get("baus_abertos"))
 	compras_feitas = _dicionario(dados.get("compras_feitas"))
 	_emitir_tudo()

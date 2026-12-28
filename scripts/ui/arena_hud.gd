@@ -11,11 +11,24 @@ signal reiniciar_solicitado
 signal voltar_checkpoint_solicitado
 
 const TECLAS: Dictionary = {
-	1: {"ataque": "F", "especial": "G", "interacao": "E", "caixa": "E", "dash": "Shift/C"},
+	1: {"ataque": "F", "especial": "G", "interacao": "E", "caixa": "E", "levitar": "E", "sobe": "R", "desce": "T", "dash": "Shift/C"},
 	2: {"ataque": "K", "especial": "L", "interacao": "J", "caixa": "", "levitar": "J", "sobe": "I", "desce": "U", "dash": "O /"},
 }
-## Modo Solo (Linki): Clique Esq./J = corte de espada, Clique Dir./K = Chuva de Raios, E = Totens, F = agarrar caixa.
-const TECLAS_SOLO: Dictionary = {"ataque": "Clique Esq/J", "especial": "Seg. Clique Dir/K", "interacao": "E", "caixa": "F", "dash": "Shift/C"}
+
+## Teclas exibidas na HUD para o herói escolhido na vaga `slot` (1 = P1, 2 = P2). O Linki depende da
+## vaga: no P1 usa o mouse + F/G; no P2 ataca com K e mira a Chuva com L pela direção do corpo.
+static func teclas_do_heroi(nome_heroi: String, slot: int) -> Dictionary:
+	var base: Dictionary = (TECLAS.get(slot, TECLAS[1]) as Dictionary).duplicate()
+	if nome_heroi == "Linki":
+		if slot == 1:
+			base["ataque"] = "Clique/F"
+			base["especial"] = "Dir./G"
+			base["caixa"] = "F"
+		else:
+			base["ataque"] = "K"
+			base["especial"] = "L"
+			base["caixa"] = "K"
+	return base
 
 const COR_PAINEL: Color = Color(0.06, 0.08, 0.15, 0.86)
 const COR_PAINEL_CLARO: Color = Color(0.10, 0.13, 0.22, 0.9)
@@ -285,8 +298,8 @@ func _montar_slots() -> void:
 	_painel_dica.anchor_bottom = 1.0
 	_painel_dica.offset_left = 16.0
 	_painel_dica.offset_right = 760.0
-	_painel_dica.offset_top = -84.0
-	_painel_dica.offset_bottom = -52.0
+	_painel_dica.offset_top = -118.0
+	_painel_dica.offset_bottom = -86.0
 	_raiz_jogo.add_child(_painel_dica)
 	_label_dica = _criar_label("", 12, COR_TEXTO_SUAVE)
 	_label_dica.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -296,7 +309,8 @@ func _montar_slots() -> void:
 	_caixa_slots = HBoxContainer.new()
 	_caixa_slots.name = "SlotsHabilidade"
 	_caixa_slots.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# Rodapé central: a fileira cresce para os dois lados a partir do centro e para cima.
+	# Rodapé central: a fileira cresce para os dois lados a partir do centro e para cima, com folga
+	# de 30 px acima da borda de baixo para os slots nunca rasparem/cortarem na tela.
 	_caixa_slots.anchor_left = 0.5
 	_caixa_slots.anchor_right = 0.5
 	_caixa_slots.anchor_top = 1.0
@@ -305,8 +319,8 @@ func _montar_slots() -> void:
 	_caixa_slots.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_caixa_slots.offset_left = 0.0
 	_caixa_slots.offset_right = 0.0
-	_caixa_slots.offset_top = -10.0
-	_caixa_slots.offset_bottom = -10.0
+	_caixa_slots.offset_top = -30.0
+	_caixa_slots.offset_bottom = -30.0
 	_caixa_slots.alignment = BoxContainer.ALIGNMENT_CENTER
 	_caixa_slots.add_theme_constant_override("separation", 6)
 	_raiz_jogo.add_child(_caixa_slots)
@@ -314,11 +328,14 @@ func _montar_slots() -> void:
 
 # --- API usada pela arena ------------------------------------------------------------------------
 
-func configurar_modo(modo_solo: bool, total_prismas: int) -> void:
+func configurar_modo(modo_solo: bool, total_prismas: int, rotulo: String = "") -> void:
 	_modo_solo = modo_solo
 	_total_prismas = total_prismas
 	if _label_badge_modo != null:
-		_label_badge_modo.text = "SOLO · LINKI" if modo_solo else "CO-OP · BRAM & LYRA"
+		if not rotulo.is_empty():
+			_label_badge_modo.text = rotulo
+		else:
+			_label_badge_modo.text = "SOLO" if modo_solo else "CO-OP"
 	if _label_atalho_pocao != null:
 		_label_atalho_pocao.text = "[Q]" if modo_solo else "[Q]/[P]"
 	definir_prismas(0)
@@ -437,11 +454,14 @@ func _reconstruir_fileira(chaves: Array[String]) -> void:
 	for filho: Node in _caixa_slots.get_children():
 		filho.queue_free()
 	_slots.clear()
+	# No Co-op (2 heróis) os 6 slots ficam mais estreitos e baixos para caberem compactos.
+	var compacto: bool = chaves.size() > 1
 	for nome: String in chaves:
 		for sufixo: String in ["ataque", "especial", "dash"]:
 			var chave: String = nome + "|" + sufixo
 			var slot := SlotHabilidade.new()
 			slot.name = "Slot_" + nome + "_" + sufixo
+			slot.definir_compacto(compacto)
 			_slots[chave] = slot
 			_caixa_slots.add_child(slot)
 
@@ -955,17 +975,19 @@ class VidasDisplay extends Control:
 		var fonte: Font = get_theme_default_font()
 		if fonte == null:
 			return
-		var tam_fonte: int = 16
-		var raio: float = 11.0
-		var passo: float = 25.0
-		var altura_linha: float = 30.0
+		# Co-op (2 fileiras) usa corações e texto menores para as duas vidas caberem compactas.
+		var compacto: bool = _linhas.size() > 1
+		var tam_fonte: int = 13 if compacto else 16
+		var raio: float = 8.5 if compacto else 11.0
+		var passo: float = 19.5 if compacto else 25.0
+		var altura_linha: float = 23.0 if compacto else 30.0
 		for i: int in range(_linhas.size()):
 			var dados: Dictionary = _linhas[i]
 			var hp: int = int(dados.get("hp", 0))
 			var max_hp: int = maxi(int(dados.get("max_hp", 0)), 0)
 			var em_bolha: bool = bool(dados.get("bolha", false))
 			var nome: String = str(dados.get("nome", ""))
-			var y: float = 17.0 + altura_linha * float(i)
+			var y: float = (13.0 if compacto else 17.0) + altura_linha * float(i)
 			var desloc: float = 0.0
 			var escala: float = 1.0
 			if _tremor.has(nome):
@@ -1019,6 +1041,8 @@ class SlotHabilidade extends Control:
 	var cd: float = 0.0
 	var cd_total: float = 1.0
 	var _cd_mostrado: float = -99.0
+	## Micro-rótulo com o nome do herói: só no Co-op (no Solo o herói é único e o nome repetiria).
+	var mostrar_nome: bool = false
 	var _fundo: StyleBoxFlat
 	var _borda: StyleBoxFlat
 	var _tecla_estilo: StyleBoxFlat
@@ -1026,7 +1050,7 @@ class SlotHabilidade extends Control:
 	func _init() -> void:
 		custom_minimum_size = Vector2(112.0, 46.0)
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_fundo = ArenaHud.estilo_painel(ArenaHud.COR_PAINEL, ArenaHud.COR_BORDA, 10, 2)
+		_fundo = ArenaHud.estilo_painel(Color(0.05, 0.065, 0.13, 0.92), ArenaHud.COR_BORDA, 10, 2)
 		_fundo.content_margin_left = 0.0
 		_fundo.content_margin_right = 0.0
 		_fundo.content_margin_top = 0.0
@@ -1034,11 +1058,18 @@ class SlotHabilidade extends Control:
 		_fundo.shadow_size = 2
 		_fundo.shadow_offset = Vector2(0.0, 1.0)
 		_borda = _fundo.duplicate() as StyleBoxFlat
+		_borda.border_color = Color(1.0, 0.84, 0.48, 0.95)
 		_tecla_estilo = StyleBoxFlat.new()
 		_tecla_estilo.bg_color = ArenaHud.COR_OURO
 		_tecla_estilo.set_corner_radius_all(4)
 		_tecla_estilo.border_color = Color(0.3, 0.2, 0.05, 0.9)
 		_tecla_estilo.set_border_width_all(1)
+
+	## Variante compacta para o Co-op (dois heróis lado a lado na base, com o nome em cada slot).
+	func definir_compacto(compacto: bool) -> void:
+		mostrar_nome = compacto
+		custom_minimum_size = Vector2(100.0, 42.0) if compacto else Vector2(112.0, 46.0)
+		queue_redraw()
 
 	func atualizar() -> void:
 		if absf(cd - _cd_mostrado) > 0.03 or cd <= 0.001 or _cd_mostrado <= 0.001:
@@ -1051,12 +1082,15 @@ class SlotHabilidade extends Control:
 			return
 		draw_style_box(_fundo, Rect2(Vector2(1.0, 3.0), size - Vector2(2.0, 4.0)))
 		var pronto: bool = cd <= 0.001
-		_borda.border_color = ArenaHud.COR_BORDA if pronto else Color(0.55, 0.58, 0.66, 0.6)
+		_borda.border_color = Color(1.0, 0.84, 0.48, 0.95) if pronto else Color(0.72, 0.76, 0.86, 0.85)
 		draw_style_box(_borda, Rect2(Vector2(1.0, 1.0), size - Vector2(2.0, 2.0)))
 		# Ícone distinto à esquerda e rótulo curto ao lado (sem cortes).
 		HudIcone.desenhar(self, icone, Vector2(19.0, size.y * 0.5 - 2.0), 22.0, cor if pronto else Color(0.72, 0.74, 0.8), not pronto)
-		draw_string(fonte, Vector2(34.0, 11.0), jogador.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, 52.0, 8, Color(cor.r, cor.g, cor.b, 0.92))
-		draw_string(fonte, Vector2(34.0, 26.0), rotulo, HORIZONTAL_ALIGNMENT_LEFT, 72.0, 12, ArenaHud.COR_TEXTO)
+		if mostrar_nome:
+			draw_string(fonte, Vector2(34.0, 11.0), jogador.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, 52.0, 8, Color(cor.r, cor.g, cor.b, 0.92))
+			draw_string(fonte, Vector2(34.0, 26.0), rotulo, HORIZONTAL_ALIGNMENT_LEFT, 72.0, 12, ArenaHud.COR_TEXTO)
+		else:
+			draw_string(fonte, Vector2(34.0, size.y * 0.5 + 2.0), rotulo, HORIZONTAL_ALIGNMENT_LEFT, 72.0, 13, ArenaHud.COR_TEXTO)
 		# Badge da tecla no canto superior direito.
 		if not tecla.is_empty():
 			var tam_tecla: int = 9

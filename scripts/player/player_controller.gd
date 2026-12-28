@@ -78,11 +78,14 @@ const BOLHA_RAIO_ENCOSTA: float = 1.15
 const INVENCIVEL_REVIVER: float = 1.5
 
 @export_category("Identidade")
-@export_range(1, 2) var player_id: int = 1
+## Vaga de controle: 1 = P1 (p1_*, teclado WASD + mouse do P1), 2 = P2 (p2_*, setas/P2).
+@export_range(1, 2) var control_slot: int = 1
+## Herói jogável: "bram", "lyra" ou "linki" — independente da vaga (ver HeroCatalog).
+@export var character_id: String = ""
 @export var character_scene: PackedScene
 @export var weapon_scene: PackedScene
 @export var hand_bone_name: StringName = &"handslot.r"
-## HEAVY_MELEE = Bram, RANGED_MAGE = Lyra, SOLO_RANGER = Linki.
+## Papel de combate derivado do herói: HEAVY_MELEE = Bram, RANGED_MAGE = Lyra, SOLO_RANGER = Linki.
 @export var role: PlayerRole = PlayerRole.HEAVY_MELEE
 ## Peso pesado (Bram): pressiona PressurePlate com requires_heavy sozinho.
 @export var is_heavy: bool = false
@@ -119,6 +122,7 @@ const INVENCIVEL_REVIVER: float = 1.5
 @export var projectile_range: float = 22.0
 
 @export_category("Mira (Linki)")
+## Só a vaga 1 (P1) mira com o mouse; um Linki na vaga 2 mira pela direção do personagem.
 ## true: o mouse (ou o stick direito) só gira a mira; o corpo anda com W/A/S/D 100% relativo à câmera.
 ## false: a mira (e o corpo) seguem a direção do W/A/S/D.
 @export var solo_aim_with_mouse: bool = false
@@ -339,8 +343,66 @@ var _distancia_agarre: float = 1.0
 var _pose_agarrao: float = 0.0
 
 
+## Define a vaga de controle e o herói a partir do catálogo (chamado pela arena antes do add_child).
+func configurar(slot: int, heroi_id: String) -> void:
+	control_slot = clampi(slot, 1, 2)
+	character_id = HeroCatalog.normalizar(heroi_id)
+	_aplicar_definicao_heroi()
+
+
+## Aplica papel, modelo, arma, cooldowns e cores de mira do herói desta instância.
+func _aplicar_definicao_heroi() -> void:
+	var def: Dictionary = HeroCatalog.get_def(character_id)
+	match character_id:
+		HeroCatalog.BRAM:
+			role = PlayerRole.HEAVY_MELEE
+		HeroCatalog.LYRA:
+			role = PlayerRole.RANGED_MAGE
+		_:
+			role = PlayerRole.SOLO_RANGER
+	character_scene = def.get("cena") as PackedScene
+	weapon_scene = def.get("arma") as PackedScene
+	hand_bone_name = &"handslot.r"
+	attack_cooldown = float(def.get("attack_cooldown", attack_cooldown))
+	special_cooldown = float(def.get("special_cooldown", special_cooldown))
+	is_heavy = bool(def.get("is_heavy", false))
+	if def.has("mira_cor"):
+		aim_indicator_color = def["mira_cor"] as Color
+	if def.has("mira_acento"):
+		aim_indicator_accent_color = def["mira_acento"] as Color
+	# Mouse é da vaga 1: Linki do P1 mira com o mouse; Linki do P2 mira pela direção do corpo.
+	solo_aim_with_mouse = role == PlayerRole.SOLO_RANGER and control_slot == 1
+
+
+## Herói desta instância ("bram", "lyra" ou "linki").
+func get_character_id() -> String:
+	return character_id
+
+
+## Verdadeiro quando a partida está no Solo (derrota individual em vez da bolha do Co-op).
+func _em_modo_solo() -> bool:
+	if not is_inside_tree():
+		return GameState.modo_de_jogo == GameState.MODO_SOLO
+	var arena: Node = get_tree().get_first_node_in_group("arena")
+	if arena != null and arena.has_method("is_solo"):
+		return bool(arena.call("is_solo"))
+	return GameState.modo_de_jogo == GameState.MODO_SOLO
+
+
 func _ready() -> void:
-	_prefixo = "p%d_" % player_id
+	_prefixo = "p%d_" % control_slot
+	if character_id.is_empty():
+		match role:
+			PlayerRole.HEAVY_MELEE:
+				character_id = HeroCatalog.BRAM
+			PlayerRole.RANGED_MAGE:
+				character_id = HeroCatalog.LYRA
+			_:
+				character_id = HeroCatalog.LINKI
+	if character_scene == null or weapon_scene == null:
+		_aplicar_definicao_heroi()
+	if control_slot != 1 and role == PlayerRole.SOLO_RANGER:
+		solo_aim_with_mouse = false
 	_posicao_inicial = global_position
 	_ponto_respawn = _posicao_inicial
 	_max_hp_base = max_hp
@@ -441,11 +503,11 @@ func _physics_process(delta: float) -> void:
 
 func _montar_modelo() -> void:
 	if character_scene == null:
-		push_warning("Player %d sem character_scene." % player_id)
+		push_warning("Herói '%s' (vaga %d) sem character_scene." % [character_id, control_slot])
 		return
 	_modelo = character_scene.instantiate() as Node3D
 	if _modelo == null:
-		push_warning("character_scene do Player %d não tem raiz Node3D." % player_id)
+		push_warning("character_scene do herói '%s' (vaga %d) não tem raiz Node3D." % [character_id, control_slot])
 		return
 	_modelo.name = "Model"
 	_modelo.rotation.y = ROTACAO_FRENTE_MODELO
@@ -494,7 +556,7 @@ func _montar_encaixe_costas() -> void:
 		osso = &"chest"
 		idx = _esqueleto.find_bone(osso)
 	if idx < 0:
-		push_warning("Player %d: osso das costas '%s' não encontrado; arma não vai às costas." % [player_id, str(back_bone_name)])
+		push_warning("Vaga %d: osso das costas '%s' não encontrado; arma não vai às costas." % [control_slot, str(back_bone_name)])
 		return
 	_encaixe_costas = BoneAttachment3D.new()
 	_encaixe_costas.name = "BackWeaponAttachment"
@@ -831,14 +893,14 @@ func _pode_mostrar_indicador() -> bool:
 	return role == PlayerRole.RANGED_MAGE
 
 
-## Só o Linki (Modo Solo) usa o mouse; cliques na HUD são consumidos pelo Control e não chegam aqui.
-## O mouse nunca gira a câmera nem o corpo: cliques atacam; segurar Botão Direito mira a Chuva
+## O mouse pertence à vaga 1 (P1): cliques atacam com o Linki; segurar Botão Direito mira a Chuva
 ## de Raios no cursor (tratado em _atualizar_mira_chuva_solo); Esc/Clique Esq. cancelam a mira.
+## Um Linki na vaga 2 (P2) ignora o mouse e ataca/mira pelas ações p2_* e pela direção do corpo.
 func _unhandled_input(evento: InputEvent) -> void:
 	if _controles_bloqueados():
 		return
 	if role == PlayerRole.RANGED_MAGE:
-		# Mira do Orbe: Esc cancela sem cooldown. O mouse não participa do [K] da Lyra.
+		# Mira do Orbe: Esc cancela sem cooldown. O mouse não participa da mira da Lyra.
 		if evento is InputEventKey:
 			var tecla_mage: InputEventKey = evento as InputEventKey
 			if tecla_mage.pressed and tecla_mage.keycode == KEY_ESCAPE and _mirando_orbe:
@@ -858,6 +920,8 @@ func _unhandled_input(evento: InputEvent) -> void:
 			var vp: Viewport = get_viewport()
 			if vp != null:
 				vp.set_input_as_handled()
+		return
+	if control_slot != 1:
 		return
 	if evento is InputEventMouseMotion:
 		if not solo_aim_with_mouse:
@@ -919,7 +983,7 @@ func _atualizar_mira() -> void:
 
 ## Stick direito: X = direita da câmera, Y para baixo = aproxima da câmera; mantém a última direção ao soltar.
 func _atualizar_mira_analogico() -> void:
-	var dispositivo: int = maxi(player_id - 1, 0)
+	var dispositivo: int = maxi(control_slot - 1, 0)
 	var stick: Vector2 = Vector2(Input.get_joy_axis(dispositivo, JOY_AXIS_RIGHT_X), Input.get_joy_axis(dispositivo, JOY_AXIS_RIGHT_Y))
 	if stick.length() < RAIO_MIRA_ANALOGICO:
 		return
@@ -997,12 +1061,24 @@ func _em_area_de_checkpoint() -> bool:
 	return false
 
 
-## No Solo o Linki usa ações próprias de habilidade ([J] corte / [K] Chuva de Raios), preservando o
-## [F] (p1_attack) como tecla de agarrar caixa e o [E] (p1_interact) dos Totens.
+## Ataque/Especial do herói na vaga dele (p1_* ou p2_*). O Linki usa as mesmas ações do slot
+## (o mouse é tratado à parte, só na vaga 1).
 func _acao_habilidade(sufixo: String) -> StringName:
-	if role == PlayerRole.SOLO_RANGER:
-		return StringName("solo_" + sufixo)
 	return _acao(sufixo)
+
+
+## Atalho legado do Solo: [J]/[K] (solo_attack/solo_special) continuam valendo para o Linki da vaga 1
+## apenas no modo Solo — no Co-op [J]/[K] pertencem ao P2 e não podem disparar o P1.
+func _alias_solo(acao: StringName) -> bool:
+	if role != PlayerRole.SOLO_RANGER or control_slot != 1:
+		return false
+	return _em_modo_solo() and Input.is_action_just_pressed(acao)
+
+
+func _alias_solo_pressionado(acao: StringName) -> bool:
+	if role != PlayerRole.SOLO_RANGER or control_slot != 1:
+		return false
+	return _em_modo_solo() and Input.is_action_pressed(acao)
 
 
 func _atualizar_buffer_pulo(delta: float) -> void:
@@ -1520,14 +1596,14 @@ func _processar_habilidades(delta: float) -> void:
 			_alternar_levitacao()
 	if role == PlayerRole.SOLO_RANGER:
 		_atualizar_mira_chuva_solo(delta)
-	elif Input.is_action_just_pressed(_acao_habilidade("special")):
+	elif Input.is_action_just_pressed(_acao_habilidade("special")) or _alias_solo(&"solo_special"):
 		_pedir_especial()
 	if role == PlayerRole.RANGED_MAGE:
-		# Orbe Mágico: segurar [K] abre a mira (soltar dispara); toque rápido já usa o snap frontal.
+		# Orbe Mágico: segurar [F]/[K] abre a mira (soltar dispara); toque rápido já usa o snap frontal.
 		_atualizar_mira_orbe(delta)
-	elif Input.is_action_just_pressed(_acao_habilidade("attack")):
-		if role == PlayerRole.HEAVY_MELEE and _tentar_abrir_bau():
-			pass  # [F] abre o baú em vez de bater com o machado
+	elif Input.is_action_just_pressed(_acao_habilidade("attack")) or _alias_solo(&"solo_attack"):
+		if (role == PlayerRole.HEAVY_MELEE or role == PlayerRole.SOLO_RANGER) and _tentar_abrir_bau():
+			pass  # [F]/[K] abre o baú em vez de atacar; no Linki, perto de caixa o mesmo toque agarra (ataque suprimido)
 		elif _attack_cd_left <= 0.0:
 			_executar_ataque()
 	# Buffer curto: o toque feito um instante antes da recarga zerar dispara assim que ela zera.
@@ -1731,13 +1807,14 @@ func _executar_chuva_cristais(centro: Vector3) -> void:
 ## Mira da Chuva: segurar Botão Direito (cursor) ou [K] (direção do WASD) mostra a prévia do selo;
 ## soltar lança. Esc ou Clique Esquerdo cancelam; em recarga a prévia fica apagada e não dispara.
 func _atualizar_mira_chuva_solo(delta: float) -> void:
-	var botao_dir: bool = Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
-	var k_segurando: bool = Input.is_action_pressed(_acao_habilidade("special"))
+	var botao_dir: bool = control_slot == 1 and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+	var k_segurando: bool = Input.is_action_pressed(_acao_habilidade("special")) or _alias_solo_pressionado(&"solo_special")
+	var k_apertou: bool = Input.is_action_just_pressed(_acao_habilidade("special")) or _alias_solo(&"solo_special")
 	if not _mirando_chuva:
 		if _caixa_agarrada == null and _plunge_estado == 0:
 			if botao_dir and not _botao_dir_antes:
 				_iniciar_mira_chuva(true)
-			elif Input.is_action_just_pressed(_acao_habilidade("special")):
+			elif k_apertou:
 				_iniciar_mira_chuva(false)
 	elif Input.is_action_just_pressed("ui_cancel"):
 		_cancelar_mira_chuva()
@@ -3189,7 +3266,7 @@ func cair_no_vazio(dano: int = 1) -> void:
 
 func _ao_zerar_vida() -> void:
 	hp = 0
-	if role == PlayerRole.SOLO_RANGER:
+	if _em_modo_solo():
 		_iniciar_derrota_solo()
 	else:
 		_entrar_em_bolha()
