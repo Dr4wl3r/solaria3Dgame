@@ -9,8 +9,21 @@ Cânone completo em [`docs/HISTORIA.md`](docs/HISTORIA.md) (Reino de Solária, e
 
 - **Reino de Solária** dividido após a explosão do **Coração de Solária** (6 facetas).
 - **Dois modos com as mesmas fases:** **Co-op** (Bram — `Barbarian.glb` + `axe_2handed.gltf`, P1 — e Lyra — `Mage.glb` + `staff.gltf`, P2) e **Solo** (Linki — `Knight.glb` + `sword_1handed.gltf` —, o Guardião das Fronteiras: Corte Ágil de Espada, Chuva de Raios de Cristais e os **Totens de Solária** — marcos de pedra e cristal azul-ciano usados pelos antigos patrulheiros do reino, no lugar do antigo "Eco de Solária").
-- **Cristal da Ilha** (ex.: Cristal de Esmeralda na Ilha 1): colecionável principal de fim de fase, estilo Semente Fenomenal do Mario Wonder — conclui a fase.
-- **Fragmentos Menores / Prismas Secretos**: 3 colecionáveis opcionais por fase.
+- **Cristal da Ilha** (ex.: Cristal de Esmeralda na Ilha 1): selo/ícone de chefe vencido — não é mais coleta de fim de fase; a fase termina ao atravessar o Portal.
+- **Fragmentos Menores / Prismas Secretos**: no pivot, **1 Prisma Secreto por fase** (no baú secreto).
+
+## Gênero e escopo (pivot 2026-12-28)
+
+Solária é um **Action-RPG de Fases Co-op local** (estilo Minecraft Dungeons / Castle Crashers), não um mundo aberto. Referência: [`docs/GAME_PIVOT_RPG_FASES.md`](docs/GAME_PIVOT_RPG_FASES.md).
+
+- **Não criar** mapas abertos, ilhas contínuas nem exploração livre: cada Reino é uma fase curta (3 áreas + chefe), ligada por **portões que trancam ao entrar e abrem ao zerar a onda/puzzle**.
+- Loop oficial: **Hub (Acampamento: Checkpoint + Mercador/Forja + Portal) → Fase (5–8 min) → Chefe do Reino → próximo Reino**. A meta é um jogo curto, polido e terminável em dupla.
+- **Moeda única oficial: `Coins`** (substitui "Lascas de Sol"), usada só no Mercador/Forja.
+- **Congelados para novas features até depois do M4, mas NÃO remover do código existente** (serve para testar em solo no F5): Modo Solo/Linki, Totens de Solária e Chuva de Raios de Cristais.
+- **Fora de escopo até depois do M4** (não implementar): 3 Prismas por fase, Cristal da Ilha como coleta de fim de fase, Pulso de Solária, Núcleo do Guardião, árvore de talentos, Fantasma co-op.
+- Colecionáveis por fase: **Estilhaços (X/4)** e **1 Prisma Secreto** no baú secreto; **2 baús** (normal e secreto); **`nivel_arma` Nv 1–3** com **+25% de dano por nível (`1.0 / 1.25 / 1.5`)**, comprado na Forja.
+- Os 6 Reinos = 6 capítulos, cada um com um estandarte de cor do pack (`banner_pattern*_{green,red,blue,brown,white,yellow}.gltf`); Selva da Bruma usa marrom.
+- Produção em 4 marcos (M1 Hub + Loja → M2 Fase 1 → M3 Chefe do Reino 1 → M4 Polimento + Reino 2); não abrir frente fora do marco atual.
 
 ## Convenções de código
 
