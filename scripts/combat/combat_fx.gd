@@ -313,6 +313,9 @@ static func criar_impacto(pai: Node, ponto: Vector3, dir: Vector3, estilo: Strin
 
 
 static func _criar_rajada(pai: Node, ponto: Vector3, direcao: Vector3, cor: Color, quantidade: int, velocidade: float, spread: float, tamanho: float, vida: float, gravidade: float, aditivo: bool, lasca: bool) -> CPUParticles3D:
+	# Faíscas direcionais agora são riscos macios com textura (VfxHelper); lascas seguem cacos 3D.
+	if not lasca:
+		return VfxHelper.explosao(pai, ponto, cor, quantidade, velocidade, maxf(tamanho * 2.4, 0.12), vida, &"faisca", direcao, spread, gravidade)
 	var p := CPUParticles3D.new()
 	p.one_shot = true
 	p.emitting = false
@@ -356,39 +359,10 @@ static func _criar_rajada(pai: Node, ponto: Vector3, direcao: Vector3, cor: Colo
 	return p
 
 
-## Flash aditivo no ponto de impacto: luz curta + esfera brilhante que expande e some.
+## Flash aditivo no ponto de impacto: luz curta + clarão macio texturizado que expande e some.
 static func _flash_impacto(pai: Node, ponto: Vector3, cor: Color, forca: float) -> void:
-	var luz := OmniLight3D.new()
-	luz.light_color = cor
-	luz.light_energy = forca
-	luz.omni_range = 2.2 + forca * 0.4
-	luz.shadow_enabled = false
-	pai.add_child(luz)
-	luz.global_position = ponto
-	var tl := luz.create_tween()
-	tl.tween_property(luz, "light_energy", 0.0, 0.1).set_ease(Tween.EASE_IN)
-	tl.tween_callback(luz.queue_free)
-	var esfera := SphereMesh.new()
-	esfera.radius = 0.3
-	esfera.height = 0.6
-	esfera.radial_segments = 10
-	esfera.rings = 5
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	mat.albedo_color = Color(cor.r, cor.g, cor.b, 0.85)
-	esfera.material = mat
-	var brilho := MeshInstance3D.new()
-	brilho.mesh = esfera
-	brilho.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	pai.add_child(brilho)
-	brilho.global_position = ponto
-	brilho.scale = Vector3.ONE * 0.45
-	var tb := brilho.create_tween().set_parallel(true)
-	tb.tween_property(brilho, "scale", Vector3.ONE * 1.55, 0.11).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tb.tween_property(mat, "albedo_color:a", 0.0, 0.11).set_ease(Tween.EASE_IN)
-	tb.chain().tween_callback(brilho.queue_free)
+	VfxHelper.flash_luz(pai, ponto, cor, forca, 2.2 + forca * 0.4, 0.1)
+	VfxHelper.flash_brilho(pai, ponto, cor, 0.9 + forca * 0.35, 0.14)
 
 
 ## Flash rápido (overlay aditivo) em todas as malhas do alvo atingido.
@@ -424,28 +398,8 @@ static func flash_alvo(alvo: Node, cor: Color, duracao: float = 0.1) -> void:
 static func criar_onda_poeira(pai: Node, pos_chao: Vector3, raio: float) -> void:
 	if pai == null or not pai.is_inside_tree():
 		return
-	var anel := MeshInstance3D.new()
-	anel.name = "OndaDePoeira"
-	var toro := TorusMesh.new()
-	toro.inner_radius = 0.82
-	toro.outer_radius = 1.0
-	toro.rings = 40
-	toro.ring_segments = 6
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(0.82, 0.74, 0.62, 0.55)
-	toro.material = mat
-	anel.mesh = toro
-	anel.material_override = mat
-	anel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	pai.add_child(anel)
-	anel.global_position = pos_chao + Vector3(0.0, 0.06, 0.0)
-	anel.scale = Vector3(0.35, 0.6, 0.35)
-	var t := anel.create_tween().set_parallel(true)
-	t.tween_property(anel, "scale", Vector3(raio, 0.35, raio), 0.4).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	t.tween_property(mat, "albedo_color:a", 0.0, 0.42).set_ease(Tween.EASE_IN)
-	t.chain().tween_callback(anel.queue_free)
+	# Anel de poeira com textura de anel macio (sem toro sólido) expandindo rente ao chão.
+	VfxHelper.anel_choque(pai, pos_chao + Vector3(0.0, 0.06, 0.0), Color(0.86, 0.78, 0.65, 0.7), 0.35, raio, 0.42, false)
 	var detritos := _criar_rajada(pai, pos_chao + Vector3(0.0, 0.12, 0.0), Vector3.UP, Color(0.68, 0.58, 0.46), 16, 6.0, 85.0, 0.16, 0.55, -17.0, false, true)
 	detritos.emission_sphere_radius = 0.35
 	var poeira := _criar_emissor_poeira(14, 0.5, 1.2, 2.8, Color(0.84, 0.76, 0.64, 0.34))
@@ -471,17 +425,11 @@ static func _criar_emissor_poeira(quantidade: int, vida: float, vel_min: float, 
 	p.gravity = Vector3(0.0, -1.0, 0.0)
 	p.damping_min = 1.5
 	p.damping_max = 2.5
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.vertex_color_use_as_albedo = true
-	var esfera := SphereMesh.new()
-	esfera.radius = 0.11
-	esfera.height = 0.22
-	esfera.radial_segments = 6
-	esfera.rings = 4
-	esfera.material = mat
-	p.mesh = esfera
+	var mat: StandardMaterial3D = VfxHelper.material_textura(VfxHelper.textura_nuvem(), Color.WHITE, false, true)
+	var nuvem := QuadMesh.new()
+	nuvem.size = Vector2(0.62, 0.62)
+	nuvem.material = mat
+	p.mesh = nuvem
 	var gradiente := Gradient.new()
 	gradiente.set_color(0, Color(cor.r, cor.g, cor.b, cor.a))
 	gradiente.set_color(1, Color(cor.r, cor.g, cor.b, 0.0))
@@ -490,9 +438,12 @@ static func _criar_emissor_poeira(quantidade: int, vida: float, vel_min: float, 
 
 
 static func _agendar_limpeza(pai: Node, no: Node, segundos: float) -> void:
-	if pai == null or not pai.is_inside_tree():
+	if pai == null or not pai.is_inside_tree() or no == null:
 		return
+	# Captura só o instance_id: carregar a cena antes do timer não gera erro de lambda.
+	var id: int = no.get_instance_id()
 	var temporizador: SceneTreeTimer = pai.get_tree().create_timer(segundos)
 	temporizador.timeout.connect(func() -> void:
-		if is_instance_valid(no):
-			no.queue_free())
+		var obj: Object = instance_from_id(id)
+		if obj != null and obj is Node and is_instance_valid(obj):
+			(obj as Node).queue_free())

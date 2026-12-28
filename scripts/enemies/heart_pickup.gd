@@ -94,7 +94,11 @@ func _physics_process(_delta: float) -> void:
 		_coletado = true
 		var pai: Node = get_parent()
 		if pai != null:
-			PuzzleFx.criar_explosao(pai, global_position + Vector3(0.0, ALTURA, 0.0), cor_brilho, 10, 2.2, 0.06, 0.4)
+			var centro: Vector3 = global_position + Vector3(0.0, ALTURA, 0.0)
+			VfxHelper.fagulhas_espiral(pai, centro, cor_brilho, 10, 0.2, 1.6, 0.5, 3.5)
+			VfxHelper.flash_brilho(pai, centro, cor_brilho, 1.0, 0.2)
+			VfxHelper.numero(pai, centro + Vector3(0.0, 0.3, 0.0), "+%d" % cura, Color(0.45, 1.0, 0.55), 0.85)
+		SfxManager.tocar(&"cura", -2.0)
 		queue_free()
 		return
 

@@ -124,13 +124,8 @@ func _montar_rastro() -> void:
 	particulas.color_ramp = gradiente
 	var quad := QuadMesh.new()
 	quad.size = Vector2(1.0, 1.0)
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	mat.albedo_color = Color(1.0, 0.72, 0.32, 0.9)
-	quad.material = mat
+	# Brilho redondo macio com textura procedural (o antigo quad transparente virava um quadrado).
+	quad.material = VfxHelper.material_textura(VfxHelper.textura_brilho(), Color(1.0, 0.72, 0.32, 0.9), true, true)
 	particulas.mesh = quad
 	particulas.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(particulas)
@@ -198,6 +193,9 @@ func _explodir_fogo() -> void:
 	if pai != null:
 		PuzzleFx.criar_explosao(pai, global_position, cor, 14, 3.0, 0.07, 0.45)
 		PuzzleFx.criar_explosao(pai, global_position, cor_nucleo, 6, 2.0, 0.05, 0.3)
+		VfxHelper.flash_brilho(pai, global_position, cor_nucleo, 1.1, 0.14)
+		VfxHelper.explosao(pai, global_position, Color(0.55, 0.42, 0.36, 0.7), 5, 1.4, 0.34, 0.42, &"nuvem", Vector3.UP, 90.0, 0.4)
+	SfxManager.tocar(&"acerto_leve", -4.0, 0.85)
 	queue_free()
 
 
@@ -205,4 +203,8 @@ func _jogo_pausado() -> bool:
 	if not is_inside_tree():
 		return true
 	var arena: Node = get_tree().get_first_node_in_group("arena")
-	return arena != null and arena.has_method("is_game_over") and bool(arena.call("is_game_over"))
+	if arena == null:
+		return false
+	if arena.has_method("is_titulo_ativo") and bool(arena.call("is_titulo_ativo")):
+		return true
+	return arena.has_method("is_game_over") and bool(arena.call("is_game_over"))

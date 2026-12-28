@@ -105,6 +105,7 @@ func _escolher_destino() -> void:
 
 
 func _iniciar_golpe(dir: Vector3) -> void:
+	SfxManager.tocar(&"golpe", -6.0, 0.8)
 	_estado = Estado.GOLPE
 	_golpe_timer = attack_windup
 	_golpe_aplicado = false

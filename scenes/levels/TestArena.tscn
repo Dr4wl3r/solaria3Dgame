@@ -1,4 +1,4 @@
-[gd_scene load_steps=45 format=3]
+[gd_scene load_steps=63 format=3]
 
 [ext_resource type="Script" path="res://scripts/camera/coop_camera.gd" id="1_camera"]
 [ext_resource type="PackedScene" path="res://scenes/player/Player.tscn" id="2_player"]
@@ -21,12 +21,30 @@
 [ext_resource type="Script" path="res://scripts/puzzles/checkpoint.gd" id="19_checkpoint"]
 [ext_resource type="Script" path="res://scripts/puzzles/kill_zone.gd" id="20_killzone"]
 [ext_resource type="Script" path="res://scripts/enemies/enemy_spawner.gd" id="21_spawner"]
+[ext_resource type="Shader" path="res://scripts/vfx/chao_solaria.gdshader" id="22_chao_shader"]
+[ext_resource type="PackedScene" path="res://assets/props/gltf/pillar.gltf" id="23_pillar"]
+[ext_resource type="PackedScene" path="res://assets/props/gltf/banner_patternA_blue.gltf" id="24_banner_azul"]
+[ext_resource type="PackedScene" path="res://assets/props/gltf/banner_shield_blue.gltf" id="25_banner_escudo"]
+[ext_resource type="PackedScene" path="res://assets/props/gltf/banner_blue.gltf" id="26_banner_simples"]
+[ext_resource type="PackedScene" path="res://assets/props/gltf/barrier_column.gltf" id="27_barreira"]
+[ext_resource type="PackedScene" path="res://assets/props/gltf/crates_stacked.gltf" id="28_caixotes"]
+[ext_resource type="PackedScene" path="res://assets/props/gltf/barrel_small_stack.gltf" id="30_barril_peq"]
+[ext_resource type="PackedScene" path="res://assets/props/gltf/barrel_large.gltf" id="31_barril_grande"]
+[ext_resource type="PackedScene" path="res://assets/props/gltf/table_medium.gltf" id="34_mesa"]
+[ext_resource type="PackedScene" path="res://assets/props/gltf/candle_triple.gltf" id="35_vela_tripla"]
+[ext_resource type="PackedScene" path="res://assets/props/gltf/bottle_A_labeled_brown.gltf" id="38_garrafa_a"]
+[ext_resource type="PackedScene" path="res://assets/props/gltf/bottle_B_green.gltf" id="39_garrafa_b"]
+[ext_resource type="PackedScene" path="res://assets/props/gltf/trunk_large_A.gltf" id="40_tronco"]
+[ext_resource type="PackedScene" path="res://assets/props/gltf/rubble_large.gltf" id="41_ruina"]
+[ext_resource type="Script" path="res://scripts/levels/prop_solido.gd" id="42_prop_solido"]
+[ext_resource type="PackedScene" path="res://scenes/Chest.tscn" id="43_chest"]
+[ext_resource type="PackedScene" path="res://assets/props/gltf/chest_gold.gltf" id="44_chest_gold"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_ceu"]
-sky_top_color = Color(0.16, 0.38, 0.8, 1)
-sky_horizon_color = Color(0.56, 0.74, 0.95, 1)
-ground_bottom_color = Color(0.2, 0.25, 0.3, 1)
-ground_horizon_color = Color(0.56, 0.74, 0.95, 1)
+sky_top_color = Color(0.12, 0.3, 0.72, 1)
+sky_horizon_color = Color(0.86, 0.72, 0.56, 1)
+ground_bottom_color = Color(0.2, 0.22, 0.26, 1)
+ground_horizon_color = Color(0.8, 0.68, 0.56, 1)
 
 [sub_resource type="Sky" id="Sky_ceu"]
 sky_material = SubResource("ProceduralSkyMaterial_ceu")
@@ -35,20 +53,36 @@ sky_material = SubResource("ProceduralSkyMaterial_ceu")
 background_mode = 2
 sky = SubResource("Sky_ceu")
 ambient_light_source = 3
-ambient_light_energy = 0.6
+ambient_light_color = Color(0.74, 0.74, 0.86, 1)
+ambient_light_energy = 0.62
 tonemap_mode = 3
-tonemap_exposure = 0.95
+tonemap_exposure = 1.0
+ssao_enabled = true
+ssao_intensity = 1.5
+glow_enabled = true
+glow_intensity = 0.5
+glow_bloom = 0.05
+glow_hdr_threshold = 1.05
 fog_enabled = true
-fog_light_color = Color(0.62, 0.76, 0.92, 1)
-fog_density = 0.005
+fog_light_color = Color(0.76, 0.78, 0.9, 1)
+fog_density = 0.006
 fog_sky_affect = 0.35
+fog_aerial_perspective = 0.55
+adjustment_enabled = true
+adjustment_saturation = 1.08
 
-[sub_resource type="StandardMaterial3D" id="Material_chao"]
-albedo_color = Color(0.17, 0.42, 0.19, 1)
-roughness = 0.92
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_chao"]
+shader = ExtResource("22_chao_shader")
+shader_parameter/cor_grama_sombra = Color(0.19, 0.46, 0.21, 1)
+shader_parameter/cor_grama_sol = Color(0.38, 0.66, 0.28, 1)
+shader_parameter/cor_grama_clara = Color(0.52, 0.74, 0.34, 1)
+shader_parameter/escala = 0.035
+shader_parameter/escala_grao = 11.0
+shader_parameter/relevo = 0.1
+shader_parameter/aspereza = 0.95
 
 [sub_resource type="BoxMesh" id="BoxMesh_chao"]
-material = SubResource("Material_chao")
+material = SubResource("ShaderMaterial_chao")
 size = Vector3(40, 1, 40)
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_chao"]
@@ -123,9 +157,12 @@ environment = SubResource("Environment_arena")
 
 [node name="Sol" type="DirectionalLight3D" parent="."]
 transform = Transform3D(0.819152, 0.439385, -0.368688, 0, 0.642788, 0.766044, 0.573576, -0.627507, 0.52654, 0, 10, 0)
-light_color = Color(1, 0.96, 0.9, 1)
-light_energy = 0.95
+light_color = Color(1, 0.88, 0.7, 1)
+light_energy = 1.3
+light_angular_distance = 1.2
 shadow_enabled = true
+shadow_blur = 1.6
+directional_shadow_max_distance = 70.0
 
 [node name="Chao" type="StaticBody3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
@@ -249,15 +286,19 @@ facet_id = 0
 
 [node name="Caixote1" parent="." instance=ExtResource("18_prop")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.8, 0, 2.6)
+modelo_scene = ExtResource("28_caixotes")
 
 [node name="Caixote2" parent="." instance=ExtResource("18_prop")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.8, 0, 3.4)
+modelo_scene = ExtResource("28_caixotes")
 
 [node name="Caixote3" parent="." instance=ExtResource("18_prop")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 7.6, 0, 0.6)
+modelo_scene = ExtResource("28_caixotes")
 
 [node name="Caixote4" parent="." instance=ExtResource("18_prop")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7, 0, 1.2)
+modelo_scene = ExtResource("28_caixotes")
 
 [node name="PrismaEsq" parent="." instance=ExtResource("16_shard")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.8, 1.7, -3.3)
@@ -336,6 +377,245 @@ spawn_radius = 2.0
 kingdom_tier = 1
 respawn_mode = 2
 respawn_delay = 15.0
+
+[node name="Cenario" type="Node3D" parent="."]
+
+[node name="Borda" type="Node3D" parent="Cenario"]
+
+[node name="RuinaFundo" type="StaticBody3D" parent="Cenario/Borda"]
+position = Vector3(0, 0, -17.4)
+rotation_degrees = Vector3(0, 0, 0)
+scale = Vector3(0.9, 0.9, 0.9)
+collision_layer = 1
+collision_mask = 0
+script = ExtResource("42_prop_solido")
+
+[node name="Modelo" parent="Cenario/Borda/RuinaFundo" instance=ExtResource("41_ruina")]
+
+[node name="PilarNorteEsq" type="StaticBody3D" parent="Cenario/Borda"]
+position = Vector3(-7.4, 0, -15)
+rotation_degrees = Vector3(0, 0, 0)
+scale = Vector3(0.9, 0.9, 0.9)
+collision_layer = 1
+collision_mask = 0
+script = ExtResource("42_prop_solido")
+
+[node name="Modelo" parent="Cenario/Borda/PilarNorteEsq" instance=ExtResource("23_pillar")]
+
+[node name="PilarNorteDir" type="StaticBody3D" parent="Cenario/Borda"]
+position = Vector3(7.4, 0, -15)
+rotation_degrees = Vector3(0, 0, 0)
+scale = Vector3(0.9, 0.9, 0.9)
+collision_layer = 1
+collision_mask = 0
+script = ExtResource("42_prop_solido")
+
+[node name="Modelo" parent="Cenario/Borda/PilarNorteDir" instance=ExtResource("23_pillar")]
+
+[node name="EstandarteNorteEsq" type="StaticBody3D" parent="Cenario/Borda"]
+position = Vector3(-3.6, 0, -14.9)
+rotation_degrees = Vector3(0, 180, 0)
+scale = Vector3(0.8, 0.8, 0.8)
+collision_layer = 1
+collision_mask = 0
+script = ExtResource("42_prop_solido")
+
+[node name="Modelo" parent="Cenario/Borda/EstandarteNorteEsq" instance=ExtResource("24_banner_azul")]
+
+[node name="EstandarteNorteDir" type="StaticBody3D" parent="Cenario/Borda"]
+position = Vector3(3.6, 0, -14.9)
+rotation_degrees = Vector3(0, 180, 0)
+scale = Vector3(0.78, 0.78, 0.78)
+collision_layer = 1
+collision_mask = 0
+script = ExtResource("42_prop_solido")
+
+[node name="Modelo" parent="Cenario/Borda/EstandarteNorteDir" instance=ExtResource("25_banner_escudo")]
+
+[node name="PilarNoroeste" type="StaticBody3D" parent="Cenario/Borda"]
+position = Vector3(-14.4, 0, -11.2)
+rotation_degrees = Vector3(0, 0, 0)
+scale = Vector3(0.95, 0.95, 0.95)
+collision_layer = 1
+collision_mask = 0
+script = ExtResource("42_prop_solido")
+
+[node name="Modelo" parent="Cenario/Borda/PilarNoroeste" instance=ExtResource("23_pillar")]
+
+[node name="PilarNordeste" type="StaticBody3D" parent="Cenario/Borda"]
+position = Vector3(14.4, 0, -11.2)
+rotation_degrees = Vector3(0, 0, 0)
+scale = Vector3(0.95, 0.95, 0.95)
+collision_layer = 1
+collision_mask = 0
+script = ExtResource("42_prop_solido")
+
+[node name="Modelo" parent="Cenario/Borda/PilarNordeste" instance=ExtResource("23_pillar")]
+
+[node name="PilarSudoeste" type="StaticBody3D" parent="Cenario/Borda"]
+position = Vector3(-14.4, 0, 11.8)
+rotation_degrees = Vector3(0, 0, 0)
+scale = Vector3(0.95, 0.95, 0.95)
+collision_layer = 1
+collision_mask = 0
+script = ExtResource("42_prop_solido")
+
+[node name="Modelo" parent="Cenario/Borda/PilarSudoeste" instance=ExtResource("23_pillar")]
+
+[node name="PilarSudeste" type="StaticBody3D" parent="Cenario/Borda"]
+position = Vector3(14.4, 0, 11.8)
+rotation_degrees = Vector3(0, 0, 0)
+scale = Vector3(0.95, 0.95, 0.95)
+collision_layer = 1
+collision_mask = 0
+script = ExtResource("42_prop_solido")
+
+[node name="Modelo" parent="Cenario/Borda/PilarSudeste" instance=ExtResource("23_pillar")]
+
+[node name="EstandarteOeste" type="StaticBody3D" parent="Cenario/Borda"]
+position = Vector3(-14.2, 0, -1)
+rotation_degrees = Vector3(0, 90, 0)
+scale = Vector3(0.75, 0.75, 0.75)
+collision_layer = 1
+collision_mask = 0
+script = ExtResource("42_prop_solido")
+
+[node name="Modelo" parent="Cenario/Borda/EstandarteOeste" instance=ExtResource("26_banner_simples")]
+
+[node name="EstandarteLeste" type="StaticBody3D" parent="Cenario/Borda"]
+position = Vector3(14.2, 0, -1)
+rotation_degrees = Vector3(0, -90, 0)
+scale = Vector3(0.75, 0.75, 0.75)
+collision_layer = 1
+collision_mask = 0
+script = ExtResource("42_prop_solido")
+
+[node name="Modelo" parent="Cenario/Borda/EstandarteLeste" instance=ExtResource("24_banner_azul")]
+
+[node name="BarreiraSul1" type="StaticBody3D" parent="Cenario/Borda"]
+position = Vector3(-8.6, 0, 13.2)
+rotation_degrees = Vector3(0, 0, 0)
+scale = Vector3(0.85, 0.8, 0.8)
+collision_layer = 1
+collision_mask = 0
+script = ExtResource("42_prop_solido")
+
+[node name="Modelo" parent="Cenario/Borda/BarreiraSul1" instance=ExtResource("27_barreira")]
+
+[node name="BarreiraSul2" type="StaticBody3D" parent="Cenario/Borda"]
+position = Vector3(-2.8, 0, 13.2)
+rotation_degrees = Vector3(0, 0, 0)
+scale = Vector3(0.85, 0.8, 0.8)
+collision_layer = 1
+collision_mask = 0
+script = ExtResource("42_prop_solido")
+
+[node name="Modelo" parent="Cenario/Borda/BarreiraSul2" instance=ExtResource("27_barreira")]
+
+[node name="BarreiraSul3" type="StaticBody3D" parent="Cenario/Borda"]
+position = Vector3(3, 0, 13.2)
+rotation_degrees = Vector3(0, 0, 0)
+scale = Vector3(0.85, 0.8, 0.8)
+collision_layer = 1
+collision_mask = 0
+script = ExtResource("42_prop_solido")
+
+[node name="Modelo" parent="Cenario/Borda/BarreiraSul3" instance=ExtResource("27_barreira")]
+
+[node name="BarreiraSul4" type="StaticBody3D" parent="Cenario/Borda"]
+position = Vector3(8.8, 0, 13.2)
+rotation_degrees = Vector3(0, 0, 0)
+scale = Vector3(0.85, 0.8, 0.8)
+collision_layer = 1
+collision_mask = 0
+script = ExtResource("42_prop_solido")
+
+[node name="Modelo" parent="Cenario/Borda/BarreiraSul4" instance=ExtResource("27_barreira")]
+
+[node name="TroncoNoroeste" type="StaticBody3D" parent="Cenario/Borda"]
+position = Vector3(-11.8, 0, -16)
+rotation_degrees = Vector3(0, 35, 0)
+scale = Vector3(1.6, 1.6, 1.6)
+collision_layer = 1
+collision_mask = 0
+script = ExtResource("42_prop_solido")
+
+[node name="Modelo" parent="Cenario/Borda/TroncoNoroeste" instance=ExtResource("40_tronco")]
+
+[node name="TroncoNordeste" type="StaticBody3D" parent="Cenario/Borda"]
+position = Vector3(11.8, 0, -16)
+rotation_degrees = Vector3(0, 110, 0)
+scale = Vector3(1.6, 1.6, 1.6)
+collision_layer = 1
+collision_mask = 0
+script = ExtResource("42_prop_solido")
+
+[node name="Modelo" parent="Cenario/Borda/TroncoNordeste" instance=ExtResource("40_tronco")]
+
+[node name="Acampamento" type="Node3D" parent="Cenario"]
+
+[node name="MesaCampo" type="StaticBody3D" parent="Cenario/Acampamento"]
+position = Vector3(-4.6, 0, 5.8)
+rotation_degrees = Vector3(0, 15, 0)
+scale = Vector3(0.7, 0.7, 0.7)
+collision_layer = 1
+collision_mask = 0
+script = ExtResource("42_prop_solido")
+
+[node name="Modelo" parent="Cenario/Acampamento/MesaCampo" instance=ExtResource("34_mesa")]
+
+[node name="VelaTriplaMesa" parent="Cenario/Acampamento" instance=ExtResource("35_vela_tripla")]
+position = Vector3(-4.6, 0.7, 5.8)
+rotation_degrees = Vector3(0, 0, 0)
+scale = Vector3(0.55, 0.55, 0.55)
+
+[node name="GarrafaMesa" parent="Cenario/Acampamento" instance=ExtResource("38_garrafa_a")]
+position = Vector3(-4.32, 0.7, 5.98)
+rotation_degrees = Vector3(0, 0, 0)
+scale = Vector3(0.42, 0.42, 0.42)
+
+[node name="GarrafaMesa2" parent="Cenario/Acampamento" instance=ExtResource("39_garrafa_b")]
+position = Vector3(-4.86, 0.7, 5.62)
+rotation_degrees = Vector3(0, 0, 0)
+scale = Vector3(0.4, 0.4, 0.4)
+
+[node name="BarrilCampo1" type="StaticBody3D" parent="Cenario/Acampamento"]
+position = Vector3(-5.95, 0, 5.2)
+rotation_degrees = Vector3(0, 20, 0)
+scale = Vector3(0.55, 0.55, 0.55)
+collision_layer = 1
+collision_mask = 0
+script = ExtResource("42_prop_solido")
+
+[node name="Modelo" parent="Cenario/Acampamento/BarrilCampo1" instance=ExtResource("30_barril_peq")]
+
+[node name="BarrilCampo2" type="StaticBody3D" parent="Cenario/Acampamento"]
+position = Vector3(-5.9, 0, 6.6)
+rotation_degrees = Vector3(0, -15, 0)
+scale = Vector3(0.42, 0.42, 0.42)
+collision_layer = 1
+collision_mask = 0
+script = ExtResource("42_prop_solido")
+
+[node name="Modelo" parent="Cenario/Acampamento/BarrilCampo2" instance=ExtResource("31_barril_grande")]
+
+[node name="BauComum" parent="." instance=ExtResource("43_chest")]
+position = Vector3(-8.2, 0, 4.6)
+rotation_degrees = Vector3(0, 35, 0)
+chest_id = "arena_bau_comum"
+recompensa_tipo = 0
+quantidade_min = 15
+quantidade_max = 30
+
+[node name="BauDourado" parent="." instance=ExtResource("43_chest")]
+position = Vector3(10.6, 0, -7.4)
+rotation_degrees = Vector3(0, -25, 0)
+modelo_scene = ExtResource("44_chest_gold")
+chest_id = "arena_bau_dourado"
+recompensa_tipo = 2
+quantidade_min = 1
+quantidade_max = 1
+cor_destaque = Color(1, 0.86, 0.42, 1)
 
 [node name="HUD" type="CanvasLayer" parent="."]
 script = ExtResource("8_hud")

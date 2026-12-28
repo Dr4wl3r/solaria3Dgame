@@ -32,11 +32,17 @@ const BARRA_FOLGA_TOPO: float = 0.74
 @export var attack_damage: int = 1
 ## Chance (0..1) de dropar um HeartPickup ao morrer.
 @export_range(0.0, 1.0) var drop_chance: float = 0.45
-## Lascas de Sol dropadas ao morrer: 2–3 no tier 1, +1 por tier acima (limitado a 5).
-@export var lascas_min: int = 2
-@export var lascas_max: int = 3
-@export var lascas_bonus_por_tier: int = 1
-@export var lascas_teto: int = 5
+## Coins dropadas ao morrer: 3–7 moedas no tier 1, +2 por tier acima (limitado ao teto).
+@export var coins_min: int = 3
+@export var coins_max: int = 7
+@export var coins_bonus_por_tier: int = 2
+@export var coins_teto: int = 14
+## Chance de misturar uma moeda maior (valor 5) no mesmo drop.
+@export_range(0.0, 1.0) var chance_moeda_maior: float = 0.45
+@export var valor_moeda_maior: int = 5
+## Chance (0..1) de dropar uma Poção de Cura; sobe se o time precisa (vida baixa e bolsa com espaço).
+@export_range(0.0, 1.0) var chance_pocao: float = 0.22
+@export_range(0.0, 1.0) var chance_pocao_vida_baixa: float = 0.35
 ## Nível do reino: cada nível acima de 1 aumenta a vida em ~50%.
 @export_range(1, 10) var kingdom_tier: int = 1
 @export var character_scene: PackedScene
@@ -191,13 +197,15 @@ func _montar_animacoes() -> void:
 			biblioteca.add_animation(nome, anim)
 		raiz_fonte.free()
 	_anim_player.add_animation_library(&"", biblioteca)
+	_anim_player.playback_default_blend_time = 0.18
 
 
 func _play(nome: StringName) -> void:
 	if _anim_player == null or _anim_atual == nome or not _anim_player.has_animation(nome):
 		return
 	_anim_atual = nome
-	_anim_player.play(nome)
+	# Transição suave entre Idle/Andar/Correr/Ação (nunca troca de clipe no seco).
+	_anim_player.play(nome, 0.2)
 
 
 ## Toca uma animação curta de ação (Hit/Throw/Use_Item) e volta à locomoção depois de `duracao`.
@@ -206,8 +214,7 @@ func _tocar_acao(nome: StringName, duracao: float) -> void:
 	if _anim_player == null or not _anim_player.has_animation(nome):
 		return
 	_anim_atual = nome
-	_anim_player.stop()
-	_anim_player.play(nome)
+	_anim_player.play(nome, 0.08)
 
 
 # --- Barra de vida flutuante ---------------------------------------------------------------------
@@ -293,11 +300,12 @@ func take_damage(amount: float = 1.0, info: Dictionary = {}) -> bool:
 		_barra_vida.definir_vida(_hp, _hp_max, kingdom_tier)
 	_flash_dano()
 	_squash(1.14, 0.86, 0.16)
+	_mostrar_numero_dano(amount, info)
 	if not bool(info.get("sem_knockback", false)):
 		if info.has("origem"):
-			_aplicar_empurrao(global_position - (info["origem"] as Vector3), float(info.get("forca_empurrao", 5.0)) * 0.7)
+			_aplicar_empurrao(global_position - (info["origem"] as Vector3), float(info.get("forca_empurrao", 5.0)) * 0.85)
 		elif info.has("direcao"):
-			_aplicar_empurrao(info["direcao"] as Vector3, float(info.get("forca_empurrao", 5.0)) * 0.7)
+			_aplicar_empurrao(info["direcao"] as Vector3, float(info.get("forca_empurrao", 5.0)) * 0.85)
 	if _hp <= 0.0:
 		_morrer()
 	else:
@@ -316,11 +324,22 @@ func _aplicar_empurrao(dir: Vector3, forca: float) -> void:
 	dir.y = 0.0
 	if dir.length_squared() < 0.0001:
 		return
-	_knock = _knock.move_toward(dir.normalized() * forca, 40.0)
+	# Empurrão mais firme: o inimigo recua de verdade no acerto.
+	_knock = _knock.move_toward(dir.normalized() * forca, 70.0)
 
 
 func _flash_dano() -> void:
-	_flash(Color(1.0, 0.95, 0.9, 0.75), 0.16)
+	_flash(Color(1.0, 1.0, 1.0, 0.92), 0.08)
+
+
+## Número flutuante de dano acima da cabeça: branco no normal, dourado maior no pesado/raio.
+func _mostrar_numero_dano(amount: float, info: Dictionary) -> void:
+	var pai: Node = get_parent()
+	if pai == null or pai.get_meta("sem_numeros", false):
+		return
+	var pesado: bool = bool(info.get("heavy", false)) or bool(info.get("wave_heavy", false)) or bool(info.get("lightning", false))
+	var cor: Color = Color(1.0, 0.86, 0.32) if pesado else Color(1.0, 1.0, 1.0)
+	VfxHelper.numero(pai, global_position + Vector3(0.0, ALTURA_PADRAO + 1.0, 0.0), VfxHelper.formatar_numero(amount), cor, 1.4 if pesado else 1.0)
 
 
 ## Flash aditivo curto sobre todas as malhas do modelo.
@@ -368,12 +387,19 @@ func _morrer() -> void:
 	_tocar_acao(&"Death_A", TEMPO_MORTE)
 	var pai: Node = get_parent()
 	if pai != null:
-		PuzzleFx.criar_explosao(pai, global_position + Vector3(0.0, ALTURA_PADRAO * 0.5, 0.0), Color(0.85, 0.88, 0.95), 12, 3.2, 0.08, 0.5)
+		# Nuvem redonda estilizada + faíscas macias (adeus bolinhas/quadrados duros).
+		var centro: Vector3 = global_position + Vector3(0.0, ALTURA_PADRAO * 0.5, 0.0)
+		VfxHelper.explosao(pai, centro, Color(0.86, 0.86, 0.92, 0.75), 9, 1.6, 0.42, 0.55, &"nuvem", Vector3.UP, 120.0, 0.6)
+		VfxHelper.explosao(pai, centro, Color(0.95, 0.88, 0.72), 14, 3.4, 0.16, 0.5, &"brilho")
+		VfxHelper.explosao(pai, centro, Color(1.0, 0.82, 0.45), 8, 4.2, 0.2, 0.35, &"faisca", Vector3.UP, 180.0, -8.0)
+		VfxHelper.flash_brilho(pai, centro, Color(1.0, 0.92, 0.78), 1.5, 0.18)
+		SfxManager.tocar(&"morte_inimigo", 0.0, _rng.randf_range(0.9, 1.1))
 		if _rng.randf() < drop_chance:
 			var coracao := HeartPickup.new()
 			pai.add_child(coracao)
 			coracao.global_position = global_position
-		_soltar_lascas(pai, _sortear_lascas())
+		_soltar_coins(pai, _sortear_coins())
+		_soltar_pocao_se_preciso(pai)
 	morreu.emit(self)
 	var tween := create_tween()
 	tween.tween_interval(TEMPO_MORTE)
@@ -381,21 +407,50 @@ func _morrer() -> void:
 	tween.tween_callback(queue_free)
 
 
-## Quantidade de Lascas de Sol: base 2–3 no tier 1, subindo 1 por tier até o teto de 5.
-func _sortear_lascas() -> int:
-	var extra: int = (maxi(kingdom_tier, 1) - 1) * maxi(lascas_bonus_por_tier, 0)
-	var minimo: int = clampi(lascas_min + extra, 1, maxi(lascas_teto, 1))
-	var maximo: int = clampi(lascas_max + extra, minimo, maxi(lascas_teto, 1))
+## Quantidade de moedas: 3–7 no tier 1, subindo com o tier até o teto.
+func _sortear_coins() -> int:
+	var extra: int = (maxi(kingdom_tier, 1) - 1) * maxi(coins_bonus_por_tier, 0)
+	var minimo: int = clampi(coins_min + extra, 1, maxi(coins_teto, 1))
+	var maximo: int = clampi(coins_max + extra, minimo, maxi(coins_teto, 1))
 	return _rng.randi_range(minimo, maximo)
 
 
-func _soltar_lascas(pai: Node, quantidade: int) -> void:
-	for i: int in range(quantidade):
-		var lasca := SolShardPickup.new()
-		var ang: float = TAU * float(i) / float(maxi(quantidade, 1)) + _rng.randf_range(-0.3, 0.3)
-		var raio: float = _rng.randf_range(0.25, 0.75)
-		pai.add_child(lasca)
-		lasca.global_position = global_position + Vector3(cos(ang) * raio, 0.0, sin(ang) * raio)
+func _soltar_coins(pai: Node, quantidade: int) -> void:
+	var total: int = maxi(quantidade, 1)
+	# Às vezes uma moeda maior dourada (valor 5) entra no lugar de uma moeda simples.
+	var tem_maior: bool = _rng.randf() < chance_moeda_maior
+	for i: int in range(total):
+		var moeda := SolShardPickup.new()
+		moeda.valor = valor_moeda_maior if (tem_maior and i == 0) else 1
+		var ang: float = TAU * float(i) / float(total) + _rng.randf_range(-0.3, 0.3)
+		var raio: float = _rng.randf_range(0.3, 0.85)
+		pai.add_child(moeda)
+		moeda.global_position = global_position + Vector3(cos(ang) * raio, 0.0, sin(ang) * raio)
+
+
+## Drop de Poção: 22% padrão; 35% quando a bolsa tem espaço e algum jogador está com menos da
+## metade da vida.
+func _soltar_pocao_se_preciso(pai: Node) -> void:
+	var chance: float = chance_pocao
+	if _time_precisa_de_pocao():
+		chance = maxf(chance, chance_pocao_vida_baixa)
+	if _rng.randf() >= chance:
+		return
+	var pocao := PotionPickup.new()
+	pai.add_child(pocao)
+	pocao.global_position = global_position + Vector3(_rng.randf_range(-0.3, 0.3), 0.0, _rng.randf_range(-0.3, 0.3))
+
+
+func _time_precisa_de_pocao() -> bool:
+	if GameState.pocoes >= GameState.max_pocoes or not is_inside_tree():
+		return false
+	for no: Node in get_tree().get_nodes_in_group("players"):
+		var jogador := no as PlayerController
+		if jogador == null or not is_instance_valid(jogador) or jogador.esta_em_bolha():
+			continue
+		if jogador.get_hp() * 2 < jogador.get_max_hp():
+			return true
+	return false
 
 
 ## Remoção limpa sem drop nem partículas (KillZone, queda do mapa ou reset do spawner).
@@ -483,6 +538,8 @@ func _impacto_queda(altura: float) -> void:
 	var pai: Node = get_parent()
 	if pai != null:
 		PuzzleFx.criar_explosao(pai, global_position + Vector3(0.0, 0.12, 0.0), Color(0.86, 0.8, 0.66), 10, 2.6, 0.08, 0.45)
+		VfxHelper.poeira(pai, global_position + Vector3(0.0, 0.15, 0.0), Color(0.84, 0.78, 0.66, 0.6), 8, 0.8, 0.6)
+		SfxManager.tocar(&"acerto_pesado", -3.0, 0.95)
 		var cam: Camera3D = get_viewport().get_camera_3d() if is_inside_tree() else null
 		if cam is CoopCamera:
 			(cam as CoopCamera).screen_shake(0.14, 0.12)
@@ -540,7 +597,12 @@ func _jogo_pausado() -> bool:
 	if not is_inside_tree():
 		return true
 	var arena: Node = get_tree().get_first_node_in_group("arena")
-	return arena != null and arena.has_method("is_game_over") and bool(arena.call("is_game_over"))
+	if arena == null:
+		return false
+	# Tela de entrada aberta: inimigos ficam em espera (a arena "viva" segue animada).
+	if arena.has_method("is_titulo_ativo") and bool(arena.call("is_titulo_ativo")):
+		return true
+	return arena.has_method("is_game_over") and bool(arena.call("is_game_over"))
 
 
 func _aplicar_gravidade(delta: float) -> void:

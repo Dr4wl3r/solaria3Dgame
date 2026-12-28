@@ -1,0 +1,10 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/puzzles/chest.gd" id="1_chest"]
+[ext_resource type="PackedScene" path="res://assets/props/gltf/chest.gltf" id="2_model"]
+
+[node name="Chest" type="StaticBody3D"]
+collision_layer = 1
+collision_mask = 0
+script = ExtResource("1_chest")
+modelo_scene = ExtResource("2_model")

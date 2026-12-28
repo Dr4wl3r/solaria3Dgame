@@ -21,6 +21,8 @@ var _brilho_material: StandardMaterial3D
 var _alvo_teleguiado: Node3D = null
 var _forca_teleguiamento: float = 0.0
 var _raio_splash: float = 0.0
+var _halo: MeshInstance3D
+var _rastro: CPUParticles3D
 
 
 func _ready() -> void:
@@ -48,7 +50,46 @@ func _ready() -> void:
 	_luz.light_energy = 1.6
 	_luz.omni_range = 3.0
 	add_child(_luz)
+	_montar_halo_e_rastro()
 	body_entered.connect(_on_body_entered)
+
+
+## Halo redondo macio + rastro de fagulhas do orbe (bola de fogo da Lyra); o virote do Linki
+## esconde o orbe e este rastro em `_usar_visual_virote`.
+func _montar_halo_e_rastro() -> void:
+	var halo_mat: StandardMaterial3D = VfxHelper.material_textura(VfxHelper.textura_brilho(), Color(0.62, 0.86, 1.0, 0.75), true, true)
+	var halo_quad := QuadMesh.new()
+	halo_quad.size = Vector2(1.15, 1.15)
+	halo_quad.material = halo_mat
+	_halo = MeshInstance3D.new()
+	_halo.name = "HaloOrbe"
+	_halo.mesh = halo_quad
+	_halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_halo)
+	_rastro = CPUParticles3D.new()
+	_rastro.name = "RastroOrbe"
+	_rastro.amount = 18
+	_rastro.lifetime = 0.32
+	_rastro.local_coords = false
+	_rastro.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	_rastro.emission_sphere_radius = 0.07
+	_rastro.direction = Vector3(0.0, 0.0, 1.0)
+	_rastro.spread = 30.0
+	_rastro.gravity = Vector3(0.0, 0.8, 0.0)
+	_rastro.initial_velocity_min = 0.3
+	_rastro.initial_velocity_max = 1.1
+	_rastro.scale_amount_min = 0.5
+	_rastro.scale_amount_max = 1.1
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.34, 0.34)
+	quad.material = VfxHelper.material_textura(VfxHelper.textura_brilho(), Color.WHITE, true, true)
+	_rastro.mesh = quad
+	var rampa := Gradient.new()
+	rampa.set_color(0, Color(0.75, 0.92, 1.0, 0.9))
+	rampa.set_color(1, Color(0.45, 0.65, 1.0, 0.0))
+	_rastro.color_ramp = rampa
+	_rastro.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_rastro)
 
 
 func configurar(direcao: Vector3, velocidade: float, cor: Color, alcance: float, dados: Dictionary, virote: bool = false) -> void:
@@ -61,6 +102,10 @@ func configurar(direcao: Vector3, velocidade: float, cor: Color, alcance: float,
 		_material.emission = cor
 	if _luz != null:
 		_luz.light_color = cor
+	if _halo != null and _halo.mesh is QuadMesh:
+		var halo_mat: Material = (_halo.mesh as QuadMesh).material
+		if halo_mat is StandardMaterial3D:
+			(halo_mat as StandardMaterial3D).albedo_color = Color(cor.r, cor.g, cor.b, 0.75)
 	if virote:
 		_usar_visual_virote(cor)
 	global_basis = Basis.looking_at(_direcao, Vector3.UP)
@@ -104,6 +149,13 @@ func _atualizar_teleguiamento(delta: float) -> void:
 func _usar_visual_virote(cor: Color) -> void:
 	if _malha != null:
 		_malha.visible = false
+	if _halo != null:
+		_halo.queue_free()
+		_halo = null
+	if _rastro != null:
+		_rastro.emitting = false
+		_rastro.queue_free()
+		_rastro = null
 	var seta: Node3D = CENA_SETA.instantiate() as Node3D
 	if seta != null:
 		seta.name = "Virote"
@@ -186,6 +238,10 @@ func _on_body_entered(corpo: Node3D) -> void:
 	_aplicar_splash(corpo)
 	var pesado: bool = _dados.get("heavy", false)
 	PuzzleFx.criar_explosao(get_parent(), global_position, _cor(), 10 if pesado else 5, 2.6, 0.06, 0.3)
+	VfxHelper.flash_brilho(get_parent(), global_position, _cor().lerp(Color.WHITE, 0.4), 1.3 if pesado else 0.95, 0.15)
+	VfxHelper.flash_luz(get_parent(), global_position, _cor(), 2.0, 2.6, 0.12)
+	if _halo != null:
+		SfxManager.tocar(&"acerto_leve", -3.0, 1.1)
 	queue_free()
 
 

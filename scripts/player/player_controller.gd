@@ -179,6 +179,10 @@ const INVENCIVEL_REVIVER: float = 1.5
 @export var shadow_size: float = 1.5
 @export_range(0.0, 1.0) var shadow_opacity: float = 0.55
 
+@export_category("Baús")
+## Distância (m) em que um baú fechado pode ser aberto com [F]/[E]/[J].
+@export var alcance_bau: float = 2.3
+
 @export_category("Segurança")
 ## Abaixo desta altura o jogador volta ao último Checkpoint ativo (ou à posição inicial): rede de
 ## segurança caso passe pela KillZone.
@@ -196,6 +200,13 @@ const INVENCIVEL_REVIVER: float = 1.5
 ## Corações restaurados ao reviver o parceiro em bolha (ou após a derrota no Solo).
 @export var revive_hp: int = 2
 
+@export_category("Esquiva (Dash)")
+@export var dash_velocidade: float = 16.5
+@export var dash_duracao: float = 0.17
+@export var dash_cooldown: float = 1.1
+## Tempo de invulnerabilidade (i-frames) durante a esquiva.
+@export var dash_invencivel: float = 0.24
+
 @onready var collision_shape: CollisionShape3D = $CollisionShape3D
 @onready var model_pivot: Node3D = $ModelPivot
 @onready var ground_shadow_cast: RayCast3D = $GroundShadowCast
@@ -207,6 +218,13 @@ var hp: int = 5
 var _max_hp_base: int = 5
 var _hp_inicializado: bool = false
 var _invuln_timer: float = 0.0
+var _dash_cd_left: float = 0.0
+var _dash_timer: float = 0.0
+var _dash_invuln_timer: float = 0.0
+var _dash_dir: Vector3 = Vector3.FORWARD
+var _dash_trail_timer: float = 0.0
+var _overlay_dash: StandardMaterial3D
+var _inclinacao: float = 0.0
 var _tempo_piscar: float = 0.0
 var _em_bolha: bool = false
 var _bolha: Node3D
@@ -384,14 +402,18 @@ func _physics_process(delta: float) -> void:
 		_atualizar_invencibilidade(delta)
 		return
 	var estava_no_chao: bool = is_on_floor()
+	var bloqueado: bool = _controles_bloqueados()
 	# Movimento do W/A/S/D sempre relativo à câmera (Co-op e Solo), definido antes da mira.
-	var entrada: Vector2 = Input.get_vector(_acao("left"), _acao("right"), _acao("up"), _acao("down"))
+	var entrada: Vector2 = Vector2.ZERO if bloqueado else Input.get_vector(_acao("left"), _acao("right"), _acao("up"), _acao("down"))
 	_direcao_atual = _direcao_relativa_camera(entrada)
-	_atualizar_buffer_pulo(delta)
-	_atualizar_mira()
+	_atualizar_dash(delta)
+	if not bloqueado:
+		_atualizar_buffer_pulo(delta)
+		_atualizar_mira()
 	_atualizar_coldre(delta)
 	_atualizar_gesto(delta)
-	_processar_habilidades(delta)
+	if not bloqueado:
+		_processar_habilidades(delta)
 	_atualizar_pose_agarrao(delta)
 	_atualizar_pose_levitacao(delta)
 	_mover_horizontal(_direcao_atual, delta)
@@ -407,6 +429,7 @@ func _physics_process(delta: float) -> void:
 		_pulso_pendente = false
 		_executar_especial()
 	_atualizar_rotacao(delta)
+	_atualizar_inclinacao(delta)
 	_atualizar_sombra()
 	_atualizar_aura(delta)
 	_atualizar_indicador_mira(delta)
@@ -582,6 +605,8 @@ func _montar_animacoes() -> void:
 			biblioteca.add_animation(nome, anim)
 		raiz_fonte.free()
 	_anim_player.add_animation_library(&"", biblioteca)
+	# Transições suaves entre Idle/Corrida/Pulo/Ação (sem deslizar travado).
+	_anim_player.playback_default_blend_time = 0.15
 	_jump_start_length = _duracao(&"Jump_Start", _jump_start_length)
 	_jump_land_length = _duracao(&"Jump_Land", _jump_land_length)
 
@@ -810,6 +835,8 @@ func _pode_mostrar_indicador() -> bool:
 ## O mouse nunca gira a câmera nem o corpo: cliques atacam; segurar Botão Direito mira a Chuva
 ## de Raios no cursor (tratado em _atualizar_mira_chuva_solo); Esc/Clique Esq. cancelam a mira.
 func _unhandled_input(evento: InputEvent) -> void:
+	if _controles_bloqueados():
+		return
 	if role == PlayerRole.RANGED_MAGE:
 		# Mira do Orbe: Esc cancela sem cooldown. O mouse não participa do [K] da Lyra.
 		if evento is InputEventKey:
@@ -859,6 +886,11 @@ func _unhandled_input(evento: InputEvent) -> void:
 			_modo_mira = ModoMira.MOUSE
 			_atualizar_mira_do_mouse(_pos_mouse)
 			_virar_para_mira()
+		if _tentar_abrir_bau():
+			var vp_bau: Viewport = get_viewport()
+			if vp_bau != null:
+				vp_bau.set_input_as_handled()
+			return
 		if _attack_cd_left <= 0.0:
 			_executar_ataque()
 		var viewport: Viewport = get_viewport()
@@ -1003,6 +1035,12 @@ func _direcao_relativa_camera(entrada: Vector2) -> Vector3:
 
 
 func _mover_horizontal(direcao: Vector3, delta: float) -> void:
+	if _dash_timer > 0.0:
+		# Dash: impulso rápido na direção escolhida (ignora a inércia comum).
+		var fator: float = clampf(_dash_timer / maxf(dash_duracao, 0.01), 0.4, 1.0)
+		velocity.x = _dash_dir.x * dash_velocidade * fator
+		velocity.z = _dash_dir.z * dash_velocidade * fator
+		return
 	if role == PlayerRole.RANGED_MAGE and _levitando != null:
 		# Levitando: a Lyra firma os pés e aponta o cajado; as Setas movem o objeto, não ela.
 		velocity.x = 0.0
@@ -1044,12 +1082,17 @@ func _aplicar_pulo_e_gravidade(delta: float) -> void:
 		velocity.z = 0.0
 		velocity.y = -VELOCIDADE_MERGULHO
 		return
+	if _dash_timer > 0.0:
+		# Dash suspende a gravidade (esquiva limpa no chão ou no ar).
+		velocity.y = 0.0
+		return
 	if _jump_buffer_timer > 0.0 and _coyote_timer > 0.0:
 		velocity.y = _jump_velocity
 		_jumping = true
 		_jump_buffer_timer = 0.0
 		_coyote_timer = 0.0
 		_land_timer = 0.0
+		_squash_modelo(0.86, 1.15, 0.18)
 		_play(&"Jump_Start")
 		return
 	var gravidade: float = _gravity_rise if velocity.y > 0.0 else _gravity_fall
@@ -1127,6 +1170,7 @@ func _atualizar_estado_chao(delta: float, estava_no_chao: bool) -> void:
 	if is_on_floor():
 		if not estava_no_chao and _air_time >= TEMPO_MINIMO_QUEDA_PARA_POUSO:
 			_land_timer = _jump_land_length
+			_squash_modelo(1.16, 0.84, 0.18)
 			_play(&"Jump_Land")
 		_coyote_timer = coyote_time
 		_air_time = 0.0
@@ -1185,6 +1229,148 @@ func _atualizar_sombra() -> void:
 	_sombra_material.albedo_color.a = shadow_opacity * fator
 
 
+# --- Esquiva (Dash) ----------------------------------------------------------------------------
+
+## Dash: impulso rápido na direção do movimento (ou da frente), i-frames curtos, cooldown e rastro.
+func _atualizar_dash(delta: float) -> void:
+	_dash_cd_left = maxf(0.0, _dash_cd_left - delta)
+	_dash_invuln_timer = maxf(0.0, _dash_invuln_timer - delta)
+	if _dash_timer > 0.0:
+		_dash_timer = maxf(0.0, _dash_timer - delta)
+		_dash_trail_timer -= delta
+		if _dash_trail_timer <= 0.0:
+			_dash_trail_timer = 0.035
+			_soltar_rastro_dash()
+		if _dash_timer <= 0.0:
+			_aplicar_overlay_dash(false)
+		return
+	if _controles_bloqueados() or _em_bolha or _aguardando_respawn:
+		return
+	if _caixa_agarrada != null or _levitando != null or _mirando_chuva or _mirando_orbe or _plunge_estado != 0:
+		return
+	if _dash_cd_left <= 0.0 and Input.is_action_just_pressed(_acao("dash")):
+		_iniciar_dash()
+
+
+func _iniciar_dash() -> void:
+	var dir: Vector3 = _direcao_atual
+	dir.y = 0.0
+	if dir.length_squared() < 0.01:
+		dir = _direcao_frente()
+	dir = dir.normalized()
+	_dash_dir = dir
+	_dash_timer = dash_duracao
+	_dash_cd_left = dash_cooldown
+	_dash_invuln_timer = maxf(dash_invencivel, dash_duracao + 0.06)
+	_dash_trail_timer = 0.0
+	_yaw_alvo = atan2(-dir.x, -dir.z)
+	velocity = Vector3(dir.x * dash_velocidade, 0.0, dir.z * dash_velocidade)
+	_squash_modelo(1.14, 0.88, 0.2)
+	_aplicar_overlay_dash(true)
+	_soltar_rastro_dash()
+	var pai: Node = get_parent()
+	if pai != null:
+		VfxHelper.anel_choque(pai, Vector3(global_position.x, global_position.y + 0.06, global_position.z), Color(0.75, 0.92, 1.0), 0.25, 1.25, 0.32, true)
+		VfxHelper.aura_pulso(self, Color(0.7, 0.9, 1.0), 0.95, 1.5, 0.35)
+	SfxManager.tocar(&"dash")
+
+
+func _soltar_rastro_dash() -> void:
+	var pai: Node = get_parent()
+	if pai == null:
+		return
+	var cor: Color = Color(0.72, 0.9, 1.0)
+	if role == PlayerRole.HEAVY_MELEE:
+		cor = Color(1.0, 0.82, 0.5)
+	elif role == PlayerRole.RANGED_MAGE:
+		cor = Color(0.74, 0.72, 1.0)
+	VfxHelper.rastro_fantasma(pai, global_position, cor, 1.75)
+
+
+## Tinta translúcida aditiva nas malhas durante o dash (rastro vivo); removida ao terminar.
+func _aplicar_overlay_dash(ativo: bool) -> void:
+	if _modelo == null:
+		return
+	var malhas: Array[Node] = _modelo.find_children("*", "MeshInstance3D", true, false)
+	if ativo:
+		if _overlay_dash == null:
+			_overlay_dash = StandardMaterial3D.new()
+			_overlay_dash.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			_overlay_dash.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			_overlay_dash.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+			_overlay_dash.albedo_color = Color(0.65, 0.86, 1.0, 0.35)
+		for no in malhas:
+			(no as MeshInstance3D).material_overlay = _overlay_dash
+	else:
+		for no in malhas:
+			if is_instance_valid(no):
+				var mi := no as MeshInstance3D
+				if mi != null and _overlay_dash != null and mi.material_overlay == _overlay_dash:
+					mi.material_overlay = null
+
+
+## Inclinação procedural do pivô (correr para frente, dash mais fundo) — não altera a cápsula.
+func _atualizar_inclinacao(delta: float) -> void:
+	if model_pivot == null:
+		return
+	var alvo: float = 0.0
+	var vel_h: float = Vector2(velocity.x, velocity.z).length()
+	if _dash_timer > 0.0:
+		alvo = 0.34
+	elif is_on_floor() and vel_h > VELOCIDADE_MINIMA_CORRIDA and _plunge_estado == 0:
+		alvo = 0.14 * clampf(vel_h / maxf(move_speed, 0.1), 0.0, 1.15)
+	_inclinacao = lerpf(_inclinacao, alvo, 1.0 - exp(-12.0 * delta))
+	# Frente visual = -Z local: inclinar para frente é girar em X negativo no pivô.
+	model_pivot.rotation.x = -_inclinacao
+
+
+## Entrada bloqueada na tela de título ou durante o reveal de baú (~1,2 s) da arena.
+func _controles_bloqueados() -> bool:
+	if not is_inside_tree():
+		return true
+	var arena: Node = get_tree().get_first_node_in_group("arena")
+	if arena != null:
+		if arena.has_method("is_titulo_ativo") and bool(arena.call("is_titulo_ativo")):
+			return true
+		if arena.has_method("is_controles_travados") and bool(arena.call("is_controles_travados")):
+			return true
+	return false
+
+
+# --- Baús interativos ([F]/[E]/[J]) --------------------------------------------------------------
+
+## Tenta abrir o baú fechado mais próximo dentro do alcance. Retorna true se abriu.
+func _tentar_abrir_bau() -> bool:
+	if _em_bolha or _aguardando_respawn or _controles_bloqueados():
+		return false
+	if _caixa_agarrada != null or _levitando != null:
+		return false
+	var bau: Chest = _bau_mais_proximo()
+	if bau == null or not bau.pode_interagir(self):
+		return false
+	return bau.abrir(self)
+
+
+func _bau_mais_proximo() -> Chest:
+	if not is_inside_tree():
+		return null
+	var melhor: Chest = null
+	var melhor_dist: float = alcance_bau
+	for no: Node in get_tree().get_nodes_in_group("chest"):
+		var bau := no as Chest
+		if bau == null or not is_instance_valid(bau) or not bau.is_inside_tree() or bau.esta_aberto():
+			continue
+		var dif: Vector3 = bau.global_position - global_position
+		if absf(dif.y) > 2.2:
+			continue
+		dif.y = 0.0
+		var dist: float = dif.length()
+		if dist <= melhor_dist:
+			melhor = bau
+			melhor_dist = dist
+	return melhor
+
+
 # --- Coroa de Cristais (proteção da Lyra) ------------------------------------------------------
 
 ## Aura sutil mostrada enquanto o jogador está dentro do raio da Coroa de Cristais.
@@ -1239,7 +1425,7 @@ func _play(anim: StringName) -> void:
 	if _anim_player == null or _current_anim == anim or not _anim_player.has_animation(anim):
 		return
 	_current_anim = anim
-	_anim_player.play(anim)
+	_anim_player.play(anim, 0.15)
 
 
 func _atualizar_animacao(delta: float) -> void:
@@ -1291,6 +1477,10 @@ func get_status_habilidade() -> Dictionary:
 	dados["cd_especial"] = _special_cd_left
 	dados["recusa_especial"] = _recusa_especial_timer
 	dados["buffer_especial"] = _especial_buffer_timer
+	dados["cd_ataque_total"] = attack_cooldown
+	dados["cd_especial_total"] = special_cooldown
+	dados["cd_dash"] = _dash_cd_left
+	dados["cd_dash_total"] = dash_cooldown
 	if _caixa_agarrada != null:
 		dados["caixa"] = "segurando"
 	elif _caixa_proxima != null:
@@ -1320,7 +1510,11 @@ func _processar_habilidades(delta: float) -> void:
 	if Input.is_action_just_pressed(_acao("potion")):
 		_tentar_usar_pocao()
 	_atualizar_agarrao(delta)
-	if role == PlayerRole.RANGED_MAGE and Input.is_action_just_pressed(_acao("interact")):
+	# Baú fechado por perto tem prioridade: [F]/[E]/[J] abre o baú em vez da ação normal.
+	var abriu_bau: bool = false
+	if Input.is_action_just_pressed(_acao("interact")):
+		abriu_bau = _tentar_abrir_bau()
+	if role == PlayerRole.RANGED_MAGE and Input.is_action_just_pressed(_acao("interact")) and not abriu_bau:
 		# Dentro do Checkpoint o [J] pertence ao Descanso (a não ser que já esteja levitando algo).
 		if _levitando != null or not _em_area_de_checkpoint():
 			_alternar_levitacao()
@@ -1331,14 +1525,17 @@ func _processar_habilidades(delta: float) -> void:
 	if role == PlayerRole.RANGED_MAGE:
 		# Orbe Mágico: segurar [K] abre a mira (soltar dispara); toque rápido já usa o snap frontal.
 		_atualizar_mira_orbe(delta)
-	elif Input.is_action_just_pressed(_acao_habilidade("attack")) and _attack_cd_left <= 0.0:
-		_executar_ataque()
+	elif Input.is_action_just_pressed(_acao_habilidade("attack")):
+		if role == PlayerRole.HEAVY_MELEE and _tentar_abrir_bau():
+			pass  # [F] abre o baú em vez de bater com o machado
+		elif _attack_cd_left <= 0.0:
+			_executar_ataque()
 	# Buffer curto: o toque feito um instante antes da recarga zerar dispara assim que ela zera.
 	if _especial_buffer_timer > 0.0 and _special_cd_left <= 0.0 and _plunge_estado == 0:
 		_especial_buffer_timer = 0.0
 		_executar_especial()
 	if role == PlayerRole.SOLO_RANGER:
-		_atualizar_interacao_segurar(delta)
+		_atualizar_interacao_segurar(delta, abriu_bau)
 
 
 ## Pedido do especial: executa na hora se estiver pronto; se faltar pouco para a recarga zerar,
@@ -1425,6 +1622,7 @@ func _executar_ataque() -> void:
 				return
 			# Machadada no chão: Golpe 1 = direita→esquerda, Golpe 2 = esquerda→direita (volta ao 1º após 0,8 s).
 			var lado: float = _proximo_lado_golpe()
+			SfxManager.tocar(&"golpe", 0.0, randf_range(0.92, 1.06))
 			_iniciar_gesto(&"swing" if lado > 0.0 else &"swing_b", DURACAO_GESTO_SWING)
 			var frente: Vector3 = _direcao_frente()
 			CombatFx.criar_antecipacao(get_parent(), global_position + Vector3(0.0, 1.1, 0.0), frente, lado)
@@ -1433,6 +1631,8 @@ func _executar_ataque() -> void:
 			_golpe_machado(centro, frente, lado)
 		PlayerRole.RANGED_MAGE:
 			_tocar_animacao_acao(&"Throw", 0.35)
+			_squash_modelo(0.94, 1.08, 0.14)
+			SfxManager.tocar(&"bola_fogo", -2.0, randf_range(0.95, 1.12))
 			_disparar_projetil(projectile_speed, Color(0.55, 0.85, 1.0))
 		PlayerRole.SOLO_RANGER:
 			# Corte Ágil de Espada: golpes alternados (direita→esquerda / esquerda→direita) com arco luminoso.
@@ -1469,6 +1669,7 @@ func _executar_corte_espada() -> void:
 	# Golpe 1 = direita→esquerda (solo_corte_a), Golpe 2 = esquerda→direita (solo_corte_b); após 0,8 s volta ao 1º.
 	var lado: float = _proximo_lado_golpe()
 	_sacar_arma()
+	SfxManager.tocar(&"golpe", -2.0, randf_range(1.08, 1.22))
 	_iniciar_gesto(&"solo_corte_a" if lado > 0.0 else &"solo_corte_b", DURACAO_CORTE_ESPADA)
 	_virar_para_mira()
 	var frente: Vector3 = _direcao_frente()
@@ -1511,6 +1712,7 @@ func _executar_chuva_cristais(centro: Vector3) -> void:
 		_direcao_mira = ate.normalized()
 	_iniciar_gesto(&"solo_chuva", 0.35)
 	_virar_para_mira()
+	SfxManager.tocar(&"raio")
 	await CrystalRain.executar(get_parent(), centro)
 	if not is_instance_valid(self) or not is_inside_tree():
 		return
@@ -1932,6 +2134,7 @@ func _golpe_pisada() -> void:
 	if not is_instance_valid(self) or not is_inside_tree():
 		return
 	_squash_modelo(1.12, 0.86, 0.16)
+	SfxManager.tocar(&"acerto_pesado", 0.0, 0.8)
 	_onda_no_chao(Color(1.0, 0.82, 0.45), 3.6)
 	CombatFx.criar_onda_poeira(get_parent(), global_position, 3.6)
 	# Rachadura radial sob o pé direito que crava no chão (só impactos pesados do Bram).
@@ -2486,7 +2689,13 @@ func _atualizar_pose_agarrao(delta: float) -> void:
 
 # --- Linki: Totens de Solária (toque invoca; segurar [E] recolhe todos) ------------------------
 
-func _atualizar_interacao_segurar(delta: float) -> void:
+func _atualizar_interacao_segurar(delta: float, bloquear_interacao: bool = false) -> void:
+	if bloquear_interacao:
+		if _segurando_interacao:
+			_segurando_interacao = false
+			_atualizar_anel_carga(0.0, false)
+			_tempo_interacao = 0.0
+		return
 	if _em_area_de_checkpoint():
 		if _segurando_interacao:
 			_segurando_interacao = false
@@ -2734,6 +2943,11 @@ func _golpear_sobrepostos(area: Area3D, info: Dictionary) -> void:
 			CombatFx.flash_alvo(alvo, Color(0.82, 0.96, 1.0, 0.75), 0.09)
 	if not acertou or estilo == &"":
 		return
+	# Som do acerto: pesado (machado/pisada/raio) ou leve (espada/orbe).
+	if estilo == CombatFx.ESTILO_MACHADO or bool(info.get("lightning", false)):
+		SfxManager.tocar(&"acerto_pesado", 0.0, randf_range(0.94, 1.06))
+	else:
+		SfxManager.tocar(&"acerto_leve", -1.0, randf_range(0.95, 1.08))
 	# Micro-pausa e tremor proporcionais ao peso da arma; o hitstop só dispara no acerto real.
 	var mergulho: bool = bool(info.get("is_plunge", false))
 	if estilo == CombatFx.ESTILO_MACHADO:
@@ -2752,8 +2966,7 @@ func _tocar_animacao_acao(anim: StringName, duracao: float) -> void:
 	if _anim_player == null or not _anim_player.has_animation(anim):
 		return
 	_current_anim = anim
-	_anim_player.stop()
-	_anim_player.play(anim)
+	_anim_player.play(anim, 0.06)
 
 
 func _hitstop(duracao: float) -> void:
@@ -2778,29 +2991,8 @@ func _onda_no_chao(cor: Color, raio: float) -> void:
 	var pai: Node = get_parent()
 	if pai == null:
 		return
-	var anel := MeshInstance3D.new()
-	anel.name = "OndaNoChao"
-	var toro := TorusMesh.new()
-	toro.inner_radius = 0.88
-	toro.outer_radius = 1.0
-	toro.rings = 40
-	toro.ring_segments = 6
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	material.albedo_color = Color(cor.r, cor.g, cor.b, 0.85)
-	toro.material = material
-	anel.mesh = toro
-	anel.material_override = material
-	anel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	pai.add_child(anel)
-	anel.global_position = Vector3(global_position.x, global_position.y + 0.07, global_position.z)
-	anel.scale = Vector3(0.4, 1.0, 0.4)
-	var tween := anel.create_tween().set_parallel(true)
-	tween.tween_property(anel, "scale", Vector3(raio, 1.0, raio), 0.42).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tween.tween_property(material, "albedo_color:a", 0.0, 0.42).set_ease(Tween.EASE_IN)
-	tween.chain().tween_callback(anel.queue_free)
+	# Anel texturizado (textura de anel macio) em vez do antigo toro sólido.
+	VfxHelper.anel_choque(pai, Vector3(global_position.x, global_position.y + 0.07, global_position.z), cor, 0.4, raio, 0.42, true)
 
 
 ## Arco luminoso vertical do mergulho aéreo: faixa que desce à frente do Bram e some.
@@ -2888,14 +3080,21 @@ func _tentar_usar_pocao() -> void:
 	_fx_pocao(alvo)
 
 
+## Poção de Cura: anel esmeralda-dourado expandindo no chão + espiral de fagulhas redondas subindo
+## + aura macia no personagem curado (o antigo "quadrado verde" virou festa de luz).
 func _fx_pocao(alvo: PlayerController) -> void:
-	CombatFx.flash_alvo(alvo, Color(0.35, 1.0, 0.62, 0.55), 0.25)
+	SfxManager.tocar(&"pocao")
+	CombatFx.flash_alvo(alvo, Color(0.55, 1.0, 0.72, 0.55), 0.2)
 	var pai: Node = get_parent()
 	if pai == null:
 		return
-	var ponto: Vector3 = alvo.global_position + Vector3(0.0, 0.9, 0.0)
-	PuzzleFx.criar_explosao(pai, ponto, Color(0.20, 0.92, 0.55), 14, 2.6, 0.07, 0.5)
-	PuzzleFx.criar_explosao(pai, ponto, Color(1.0, 0.82, 0.34), 8, 2.0, 0.06, 0.42)
+	var base: Vector3 = alvo.global_position
+	VfxHelper.anel_choque(pai, base + Vector3(0.0, 0.06, 0.0), Color(0.24, 0.95, 0.58), 0.35, 2.7, 0.55, true)
+	VfxHelper.anel_choque(pai, base + Vector3(0.0, 0.09, 0.0), Color(1.0, 0.84, 0.38), 0.18, 1.9, 0.42, true)
+	VfxHelper.fagulhas_espiral(pai, base + Vector3(0.0, 0.15, 0.0), Color(0.55, 1.0, 0.72), 22, 0.55, 2.2, 0.85, 5.5)
+	VfxHelper.fagulhas_espiral(pai, base + Vector3(0.0, 0.15, 0.0), Color(1.0, 0.86, 0.45), 10, 0.42, 1.9, 0.7, 4.0)
+	VfxHelper.flash_luz(pai, base + Vector3(0.0, 1.0, 0.0), Color(0.55, 1.0, 0.72), 2.6, 3.2, 0.35)
+	VfxHelper.aura_pulso(alvo, Color(0.5, 1.0, 0.68), 0.95, 2.0, 0.55)
 
 
 func esta_em_bolha() -> bool:
@@ -2912,6 +3111,9 @@ func take_damage(amount: int = 1, info: Dictionary = {}) -> bool:
 		return false
 	if _invuln_timer > 0.0 and not bool(info.get("ignora_invencibilidade", false)):
 		return false
+	# Esquiva (Dash): i-frames curtos durante o impulso.
+	if _dash_invuln_timer > 0.0 and not bool(info.get("ignora_invencibilidade", false)):
+		return false
 	_cancelar_mira_orbe()
 	hp = clampi(hp - amount, 0, max_hp)
 	vida_alterada.emit(hp, max_hp)
@@ -2921,8 +3123,14 @@ func take_damage(amount: int = 1, info: Dictionary = {}) -> bool:
 		_aplicar_knockback_dano(info)
 	if not bool(info.get("sem_shake", false)):
 		_tremer_camera(0.22, 0.12)
-	CombatFx.flash_alvo(self, Color(1.0, 0.5, 0.45, 0.8), 0.12)
+	CombatFx.flash_alvo(self, Color(1.0, 1.0, 1.0, 0.92), 0.08)
 	PuzzleFx.criar_explosao(get_parent(), global_position + Vector3(0.0, 0.9, 0.0), Color(1.0, 0.45, 0.4), 8, 2.4, 0.07, 0.3)
+	VfxHelper.flash_brilho(get_parent(), global_position + Vector3(0.0, 1.0, 0.0), Color(1.0, 0.5, 0.42), 1.15, 0.16)
+	SfxManager.tocar(&"dano")
+	# Número vermelho de dano recebido acima da cabeça.
+	var pai_num: Node = get_parent()
+	if pai_num != null:
+		VfxHelper.numero(pai_num, global_position + Vector3(0.0, 2.05, 0.0), "-%d" % amount, Color(1.0, 0.3, 0.28), 1.15)
 	if hp <= 0:
 		_ao_zerar_vida()
 		return true
@@ -2935,6 +3143,12 @@ func heal(amount: int) -> void:
 		return
 	hp = clampi(hp + amount, 0, max_hp)
 	vida_alterada.emit(hp, max_hp)
+	# "+N" verde flutuante, fagulhas e pulso suave no corpo.
+	var pai: Node = get_parent()
+	if pai != null:
+		VfxHelper.numero(pai, global_position + Vector3(0.0, 2.05, 0.0), "+%d" % amount, Color(0.45, 1.0, 0.55), 1.1)
+		VfxHelper.fagulhas_espiral(pai, global_position + Vector3(0.0, 0.2, 0.0), Color(0.5, 1.0, 0.7), 8, 0.4, 1.6, 0.6, 4.0)
+	_squash_modelo(0.9, 1.12, 0.22)
 
 
 ## Cura até a vida máxima; retorna true se havia o que curar (feedback do Checkpoint).
@@ -3035,6 +3249,10 @@ func _limpar_estados_de_combate() -> void:
 	_land_timer = 0.0
 	_lado_golpe = 0
 	_lado_golpe_timer = 0.0
+	_dash_timer = 0.0
+	_dash_cd_left = 0.0
+	_dash_invuln_timer = 0.0
+	_aplicar_overlay_dash(false)
 
 
 func _iniciar_derrota_solo() -> void:

@@ -490,6 +490,9 @@ func _impacto_fogo_no_cristal(pos: Vector3) -> void:
 	if pai != null:
 		PuzzleFx.criar_explosao(pai, pos, Color(1.0, 0.55, 0.15), 14, 3.4, 0.07, 0.42)
 		PuzzleFx.criar_explosao(pai, pos, Color(1.0, 0.92, 0.6), 7, 2.4, 0.05, 0.3)
+		VfxHelper.flash_brilho(pai, pos, Color(1.0, 0.86, 0.55), 1.6, 0.16)
+		VfxHelper.flash_luz(pai, pos, Color(1.0, 0.7, 0.4), 2.4, 2.8, 0.16)
+	SfxManager.tocar(&"coroa_quebra", -2.0, randf_range(0.92, 1.08))
 	var cristal: Node3D = _cristal_mais_proximo(pos)
 	var ponto_cristal: Vector3 = pos
 	if cristal != null:

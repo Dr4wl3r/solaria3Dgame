@@ -8,6 +8,10 @@ extends RefCounted
 static func criar_explosao(pai: Node, pos: Vector3, cor: Color, quantidade: int = 16, velocidade: float = 5.0, tamanho: float = 0.12, duracao: float = 0.7, formato: StringName = &"faisca") -> CPUParticles3D:
 	if pai == null or not pai.is_inside_tree():
 		return null
+	# Faíscas usam a textura macia do VfxHelper (nada de quadrado sem textura);
+	# só as lascas continuam como cacos 3D de madeira/pedra.
+	if formato != &"lasca":
+		return VfxHelper.explosao(pai, pos, cor, quantidade, velocidade, maxf(tamanho * 2.2, 0.12), duracao, &"brilho")
 	var particulas := CPUParticles3D.new()
 	particulas.one_shot = true
 	particulas.emitting = false
@@ -52,10 +56,12 @@ static func criar_explosao(pai: Node, pos: Vector3, cor: Color, quantidade: int 
 	pai.add_child(particulas)
 	particulas.global_position = pos
 	particulas.emitting = true
+	var id_lasca: int = particulas.get_instance_id()
 	var temporizador: SceneTreeTimer = pai.get_tree().create_timer(duracao + 0.4)
 	temporizador.timeout.connect(func() -> void:
-		if is_instance_valid(particulas):
-			particulas.queue_free())
+		var obj: Object = instance_from_id(id_lasca)
+		if obj != null and obj is Node and is_instance_valid(obj):
+			(obj as Node).queue_free())
 	return particulas
 
 

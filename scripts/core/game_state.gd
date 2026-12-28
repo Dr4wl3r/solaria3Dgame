@@ -1,9 +1,9 @@
 extends Node
 ## Autoload "GameState": economia e progresso compartilhados entre Bram e Lyra no Co-op (e o Linki
-## no Solo). Guarda Lascas de Sol, Poções, Estilhaços de Coração, nível de arma, chaves, baús e
+## no Solo). Guarda Coins (moeda), Poções, Estilhaços de Coração, nível de arma, chaves, baús e
 ## compras, salva/carrega em JSON local (user://solaria_save.json) e avisa a HUD por sinais.
 
-signal lascas_alteradas(lascas: int)
+signal coins_alteradas(coins: int)
 signal pocoes_alteradas(pocoes: int, max_pocoes: int)
 signal estilhacos_alterados(estilhacos: int, bonus_coracoes: int)
 signal coracao_maximo_ganho(bonus_coracoes: int)
@@ -21,7 +21,11 @@ const REINO_INICIAL: int = 1
 const MODO_COOP: String = "coop"
 const MODO_SOLO: String = "solo"
 
-var lascas_de_sol: int = 0
+var coins: int = 0
+## Compatibilidade de leitura para scripts antigos: "Lascas de Sol" virou "Coins".
+var lascas_de_sol: int:
+	get:
+		return coins
 var pocoes: int = POCOES_INICIAIS
 var max_pocoes: int = MAX_POCOES_PADRAO
 var estilhacos_coracao: int = 0
@@ -38,21 +42,38 @@ func _ready() -> void:
 	carregar()
 
 
-# --- Lascas de Sol (moeda) --------------------------------------------------------------------
+# --- Coins (moeda) -----------------------------------------------------------------------------
 
-func add_lascas(quantidade: int) -> void:
+func add_coins(quantidade: int) -> void:
 	if quantidade <= 0:
 		return
-	lascas_de_sol += quantidade
-	lascas_alteradas.emit(lascas_de_sol)
+	coins += quantidade
+	coins_alteradas.emit(coins)
+
+
+func gastar_coins(quantidade: int) -> bool:
+	if quantidade <= 0 or coins < quantidade:
+		return false
+	coins -= quantidade
+	coins_alteradas.emit(coins)
+	return true
+
+
+## Aliases antigos ("Lascas de Sol") mantidos por compatibilidade.
+func add_lascas(quantidade: int) -> void:
+	add_coins(quantidade)
 
 
 func gastar_lascas(quantidade: int) -> bool:
-	if quantidade <= 0 or lascas_de_sol < quantidade:
-		return false
-	lascas_de_sol -= quantidade
-	lascas_alteradas.emit(lascas_de_sol)
-	return true
+	return gastar_coins(quantidade)
+
+
+## Chaves (baús que requerem chave).
+func add_chave(quantidade: int = 1) -> void:
+	if quantidade <= 0:
+		return
+	chaves += quantidade
+	salvar()
 
 
 # --- Poções de Cura ---------------------------------------------------------------------------
@@ -149,7 +170,7 @@ func definir_modo_de_jogo(modo: String) -> void:
 # --- Progresso e persistência -----------------------------------------------------------------
 
 func resetar_progresso() -> void:
-	lascas_de_sol = 0
+	coins = 0
 	pocoes = POCOES_INICIAIS
 	max_pocoes = MAX_POCOES_PADRAO
 	estilhacos_coracao = 0
@@ -167,7 +188,7 @@ func resetar_progresso() -> void:
 
 func salvar() -> bool:
 	var dados: Dictionary = {
-		"lascas_de_sol": lascas_de_sol,
+		"coins": coins,
 		"pocoes": pocoes,
 		"max_pocoes": max_pocoes,
 		"estilhacos_coracao": estilhacos_coracao,
@@ -205,7 +226,8 @@ func carregar() -> bool:
 		push_warning("GameState: save inválido em %s; usando progresso padrão." % CAMINHO_SAVE)
 		return false
 	var dados: Dictionary = bruto as Dictionary
-	lascas_de_sol = maxi(0, _inteiro(dados.get("lascas_de_sol"), 0))
+	# Lê "coins" e migra saves antigos com "lascas_de_sol".
+	coins = maxi(0, _inteiro(dados.get("coins", dados.get("lascas_de_sol")), 0))
 	max_pocoes = maxi(1, _inteiro(dados.get("max_pocoes"), MAX_POCOES_PADRAO))
 	pocoes = clampi(_inteiro(dados.get("pocoes"), POCOES_INICIAIS), 0, max_pocoes)
 	estilhacos_coracao = clampi(_inteiro(dados.get("estilhacos_coracao"), 0), 0, ESTILHACOS_POR_CORACAO - 1)
@@ -233,6 +255,6 @@ func _dicionario(valor: Variant) -> Dictionary:
 
 
 func _emitir_tudo() -> void:
-	lascas_alteradas.emit(lascas_de_sol)
+	coins_alteradas.emit(coins)
 	pocoes_alteradas.emit(pocoes, max_pocoes)
 	estilhacos_alterados.emit(estilhacos_coracao, bonus_coracoes)
