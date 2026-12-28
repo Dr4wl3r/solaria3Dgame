@@ -591,7 +591,7 @@ func _atingir_invasor(alvo: Node) -> void:
 		"source": dono, "origem": global_position,
 	}
 	if alvo.has_method("take_damage"):
-		alvo.call("take_damage", crystal_crown_damage, info)
+		alvo.call("take_damage", crystal_crown_damage * GameState.get_multiplicador_dano(), info)
 	if alvo.has_method("apply_knockback"):
 		alvo.call("apply_knockback", global_position, crystal_crown_knockback)
 

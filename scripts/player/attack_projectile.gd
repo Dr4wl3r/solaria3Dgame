@@ -173,7 +173,7 @@ func _cor() -> Color:
 
 
 func _dano() -> float:
-	return float(_dados.get("dano_base", 1.0)) * float(_dados.get("damage_multiplier", 1.0))
+	return float(_dados.get("dano_base", 1.0)) * float(_dados.get("damage_multiplier", 1.0)) * GameState.get_multiplicador_dano()
 
 
 func _on_body_entered(corpo: Node3D) -> void:

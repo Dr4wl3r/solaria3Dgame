@@ -204,6 +204,8 @@ var _prefixo: String = "p1_"
 var _posicao_inicial: Vector3 = Vector3.ZERO
 var _ponto_respawn: Vector3 = Vector3.ZERO
 var hp: int = 5
+var _max_hp_base: int = 5
+var _hp_inicializado: bool = false
 var _invuln_timer: float = 0.0
 var _tempo_piscar: float = 0.0
 var _em_bolha: bool = false
@@ -323,7 +325,10 @@ func _ready() -> void:
 	_prefixo = "p%d_" % player_id
 	_posicao_inicial = global_position
 	_ponto_respawn = _posicao_inicial
+	_max_hp_base = max_hp
+	GameState.aplicar_bonus_no_jogador(self)
 	hp = max_hp
+	_hp_inicializado = true
 	_camada_original = collision_layer
 	_mascara_original = collision_mask
 	_jump_velocity = 2.0 * jump_height / jump_time_to_peak
@@ -1312,6 +1317,8 @@ func _processar_habilidades(delta: float) -> void:
 	_lado_golpe_timer = maxf(0.0, _lado_golpe_timer - delta)
 	if _lado_golpe_timer <= 0.0:
 		_lado_golpe = 0
+	if Input.is_action_just_pressed(_acao("potion")):
+		_tentar_usar_pocao()
 	_atualizar_agarrao(delta)
 	if role == PlayerRole.RANGED_MAGE and Input.is_action_just_pressed(_acao("interact")):
 		# Dentro do Checkpoint o [J] pertence ao Descanso (a não ser que já esteja levitando algo).
@@ -2679,7 +2686,7 @@ func _golpear_sobrepostos(area: Area3D, info: Dictionary) -> void:
 		alvos.append(outra_area)
 	var origem: Vector3 = info.get("origem", global_position) as Vector3
 	var forca: float = float(info.get("forca_empurrao", 6.0))
-	var dano: float = float(info.get("dano_base", DANO_BASE_GOLPE)) * float(info.get("damage_multiplier", 1.0))
+	var dano: float = float(info.get("dano_base", DANO_BASE_GOLPE)) * float(info.get("damage_multiplier", 1.0)) * GameState.get_multiplicador_dano()
 	var ignorar: Variant = info.get("ignorar", null)
 	var estilo: StringName = &""
 	if bool(info.get("sword", false)):
@@ -2842,6 +2849,53 @@ func get_hp() -> int:
 
 func get_max_hp() -> int:
 	return max_hp
+
+
+## Aplica o bônus permanente de corações dos Estilhaços (max_hp = base + bonus). `curar_coracoes`
+## recupera os corações recém-ganhos; chamado por GameState ao iniciar a fase e ao ganhar +1 máx.
+func aplicar_bonus_coracoes(bonus: int, curar_coracoes: int = 0) -> void:
+	if _max_hp_base <= 0:
+		_max_hp_base = max_hp
+	max_hp = maxi(1, _max_hp_base + maxi(bonus, 0))
+	if not _hp_inicializado:
+		return
+	hp = clampi(hp + maxi(curar_coracoes, 0), 0, max_hp)
+	vida_alterada.emit(hp, max_hp)
+
+
+## Poção de Cura rápida ([Q] P1 / [P] P2): consome 1 poção compartilhada e cura o jogador vivo
+## mais ferido do time. Bloqueia se todos estiverem cheios ou se não houver poções.
+func _tentar_usar_pocao() -> void:
+	if _em_bolha or _aguardando_respawn or not is_inside_tree():
+		return
+	var alvo: PlayerController = null
+	var maior_falta: int = 0
+	for no: Node in get_tree().get_nodes_in_group("players"):
+		var jogador := no as PlayerController
+		if jogador == null or not is_instance_valid(jogador) or not jogador.is_inside_tree():
+			continue
+		if jogador.esta_em_bolha() or jogador.get_hp() <= 0:
+			continue
+		var falta: int = jogador.get_max_hp() - jogador.get_hp()
+		if falta > maior_falta:
+			maior_falta = falta
+			alvo = jogador
+	if alvo == null:
+		return
+	if not GameState.usar_pocao():
+		return
+	alvo.heal(GameState.POCAO_CURA_CORACOES)
+	_fx_pocao(alvo)
+
+
+func _fx_pocao(alvo: PlayerController) -> void:
+	CombatFx.flash_alvo(alvo, Color(0.35, 1.0, 0.62, 0.55), 0.25)
+	var pai: Node = get_parent()
+	if pai == null:
+		return
+	var ponto: Vector3 = alvo.global_position + Vector3(0.0, 0.9, 0.0)
+	PuzzleFx.criar_explosao(pai, ponto, Color(0.20, 0.92, 0.55), 14, 2.6, 0.07, 0.5)
+	PuzzleFx.criar_explosao(pai, ponto, Color(1.0, 0.82, 0.34), 8, 2.0, 0.06, 0.42)
 
 
 func esta_em_bolha() -> bool:

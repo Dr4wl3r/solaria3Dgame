@@ -28,6 +28,7 @@ func _ready() -> void:
 	if not _modo_inicializado:
 		_modo_solo = start_solo
 		_modo_inicializado = true
+	GameState.definir_modo_de_jogo(GameState.MODO_SOLO if _modo_solo else GameState.MODO_COOP)
 	_montar_modo()
 	hud.alternar_modo_solicitado.connect(alternar_modo)
 	hud.reiniciar_solicitado.connect(_reiniciar)

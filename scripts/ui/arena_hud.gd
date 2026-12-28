@@ -14,6 +14,7 @@ const TECLAS: Dictionary = {
 const TECLAS_SOLO: Dictionary = {"ataque": "Clique Esq/J", "especial": "Seg. Clique Dir/K", "interacao": "E", "caixa": "F"}
 
 var _label_prismas: Label
+var _label_economia: Label
 var _label_habilidades: Label
 var _vidas: VidasDisplay
 var _botao_modo: Button
@@ -29,14 +30,23 @@ var _total_prismas: int = 0
 func _ready() -> void:
 	layer = 10
 	_label_prismas = _criar_label(Vector2(16.0, 12.0), 24)
-	_label_habilidades = _criar_label(Vector2(16.0, 46.0), 15)
+	# Economia compacta: Lascas de Sol, Poções (com atalho) e Estilhaços, à esquerda dos corações.
+	_label_economia = _criar_label(Vector2(16.0, 46.0), 16)
+	_label_economia.add_theme_color_override("font_color", Color(1.0, 0.93, 0.72, 0.98))
+	_label_economia.anchor_right = 1.0
+	_label_economia.offset_left = 16.0
+	_label_economia.offset_right = -320.0
+	_label_economia.offset_top = 46.0
+	_label_economia.offset_bottom = 68.0
+	_label_economia.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_label_habilidades = _criar_label(Vector2(16.0, 76.0), 15)
 	# Largura ancorada (não passa por baixo do botão de modo) com quebra de linha para nunca cortar na borda.
 	_label_habilidades.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_label_habilidades.anchor_right = 1.0
 	_label_habilidades.offset_left = 16.0
 	_label_habilidades.offset_right = -320.0
-	_label_habilidades.offset_top = 46.0
-	_label_habilidades.offset_bottom = 110.0
+	_label_habilidades.offset_top = 76.0
+	_label_habilidades.offset_bottom = 150.0
 
 	# Corações compactos logo abaixo do botão de modo, ancorados à direita (nunca cortam na borda).
 	_vidas = VidasDisplay.new()
@@ -66,6 +76,10 @@ func _ready() -> void:
 	_montar_overlay()
 	_montar_overlay_game_over()
 	definir_prismas(0)
+	GameState.lascas_alteradas.connect(_on_lascas_alteradas)
+	GameState.pocoes_alteradas.connect(_on_pocoes_alteradas)
+	GameState.estilhacos_alterados.connect(_on_estilhacos_alterados)
+	_atualizar_economia()
 
 
 func configurar_modo(modo_solo: bool, total_prismas: int) -> void:
@@ -74,6 +88,7 @@ func configurar_modo(modo_solo: bool, total_prismas: int) -> void:
 	if _botao_modo != null:
 		_botao_modo.text = "Modo: Solo (Linki) [Tab]" if modo_solo else "Modo: Co-op [Tab]"
 	definir_prismas(0)
+	_atualizar_economia()
 
 
 func definir_prismas(coletados: int) -> void:
@@ -117,6 +132,37 @@ func get_texto_habilidades() -> String:
 
 func get_texto_prismas() -> String:
 	return _label_prismas.text if _label_prismas != null else ""
+
+
+func get_texto_economia() -> String:
+	return _label_economia.text if _label_economia != null else ""
+
+
+func _atualizar_economia() -> void:
+	if _label_economia == null:
+		return
+	var atalho: String = "[Q]" if _modo_solo else "[Q]/[P]"
+	var partes := PackedStringArray()
+	partes.append("Lascas: %d" % GameState.lascas_de_sol)
+	partes.append("Poções: %d/%d %s" % [GameState.pocoes, GameState.max_pocoes, atalho])
+	if GameState.estilhacos_coracao > 0 or GameState.bonus_coracoes > 0:
+		var texto_est: String = "Estilhaços: %d/%d" % [GameState.estilhacos_coracao, GameState.ESTILHACOS_POR_CORACAO]
+		if GameState.bonus_coracoes > 0:
+			texto_est += " (+%d máx.)" % GameState.bonus_coracoes
+		partes.append(texto_est)
+	_label_economia.text = " | ".join(partes)
+
+
+func _on_lascas_alteradas(_lascas: int) -> void:
+	_atualizar_economia()
+
+
+func _on_pocoes_alteradas(_pocoes: int, _max_pocoes: int) -> void:
+	_atualizar_economia()
+
+
+func _on_estilhacos_alterados(_estilhacos: int, _bonus_coracoes: int) -> void:
+	_atualizar_economia()
 
 
 func get_texto_vitoria() -> String:

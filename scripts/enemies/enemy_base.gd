@@ -32,6 +32,11 @@ const BARRA_FOLGA_TOPO: float = 0.74
 @export var attack_damage: int = 1
 ## Chance (0..1) de dropar um HeartPickup ao morrer.
 @export_range(0.0, 1.0) var drop_chance: float = 0.45
+## Lascas de Sol dropadas ao morrer: 2–3 no tier 1, +1 por tier acima (limitado a 5).
+@export var lascas_min: int = 2
+@export var lascas_max: int = 3
+@export var lascas_bonus_por_tier: int = 1
+@export var lascas_teto: int = 5
 ## Nível do reino: cada nível acima de 1 aumenta a vida em ~50%.
 @export_range(1, 10) var kingdom_tier: int = 1
 @export var character_scene: PackedScene
@@ -368,11 +373,29 @@ func _morrer() -> void:
 			var coracao := HeartPickup.new()
 			pai.add_child(coracao)
 			coracao.global_position = global_position
+		_soltar_lascas(pai, _sortear_lascas())
 	morreu.emit(self)
 	var tween := create_tween()
 	tween.tween_interval(TEMPO_MORTE)
 	tween.tween_property(self, "scale", Vector3.ONE * 0.05, 0.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tween.tween_callback(queue_free)
+
+
+## Quantidade de Lascas de Sol: base 2–3 no tier 1, subindo 1 por tier até o teto de 5.
+func _sortear_lascas() -> int:
+	var extra: int = (maxi(kingdom_tier, 1) - 1) * maxi(lascas_bonus_por_tier, 0)
+	var minimo: int = clampi(lascas_min + extra, 1, maxi(lascas_teto, 1))
+	var maximo: int = clampi(lascas_max + extra, minimo, maxi(lascas_teto, 1))
+	return _rng.randi_range(minimo, maximo)
+
+
+func _soltar_lascas(pai: Node, quantidade: int) -> void:
+	for i: int in range(quantidade):
+		var lasca := SolShardPickup.new()
+		var ang: float = TAU * float(i) / float(maxi(quantidade, 1)) + _rng.randf_range(-0.3, 0.3)
+		var raio: float = _rng.randf_range(0.25, 0.75)
+		pai.add_child(lasca)
+		lasca.global_position = global_position + Vector3(cos(ang) * raio, 0.0, sin(ang) * raio)
 
 
 ## Remoção limpa sem drop nem partículas (KillZone, queda do mapa ou reset do spawner).

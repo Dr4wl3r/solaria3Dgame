@@ -11,7 +11,14 @@ signal broken
 ## Caixote leve: pode ser levitado pela Lyra (can_levitate/set_levitated).
 @export var levitavel: bool = true
 @export var gravidade: float = 25.0
+## Chance (0..1) de soltar 1–2 Lascas de Sol ao quebrar.
+@export_range(0.0, 1.0) var chance_lascas: float = 0.65
+@export var lascas_min: int = 1
+@export var lascas_max: int = 2
+## Chance (0..1) de soltar um HeartPickup (coração de cura) ao quebrar.
+@export_range(0.0, 1.0) var chance_coracao: float = 0.15
 
+var _rng := RandomNumberGenerator.new()
 var _malha: Node3D
 var _quebrado: bool = false
 var _levitado: bool = false
@@ -21,6 +28,7 @@ var _vel: Vector3 = Vector3.ZERO
 
 
 func _ready() -> void:
+	_rng.seed = int(get_instance_id()) & 0x7fffffff
 	var forma := get_node_or_null("CollisionShape3D") as CollisionShape3D
 	if forma == null:
 		forma = CollisionShape3D.new()
@@ -118,4 +126,22 @@ func apply_hit(dados: Dictionary) -> void:
 	var centro: Vector3 = global_position + Vector3(0.0, tamanho.y * 0.5, 0.0)
 	PuzzleFx.criar_explosao(get_parent(), centro, cor, 12, 4.2, 0.13, 0.75, &"lasca")
 	PuzzleFx.criar_explosao(get_parent(), centro, cor_moldura, 6, 3.0, 0.09, 0.6, &"lasca")
+	_soltar_recompensas()
 	queue_free()
+
+
+func _soltar_recompensas() -> void:
+	var pai: Node = get_parent()
+	if pai == null:
+		return
+	if _rng.randf() < chance_lascas:
+		var qtd: int = _rng.randi_range(maxi(lascas_min, 1), maxi(lascas_max, maxi(lascas_min, 1)))
+		for i: int in range(qtd):
+			var lasca := SolShardPickup.new()
+			var ang: float = TAU * float(i) / float(maxi(qtd, 1)) + _rng.randf_range(-0.4, 0.4)
+			pai.add_child(lasca)
+			lasca.global_position = global_position + Vector3(cos(ang) * 0.35, 0.0, sin(ang) * 0.35)
+	if _rng.randf() < chance_coracao:
+		var coracao := HeartPickup.new()
+		pai.add_child(coracao)
+		coracao.global_position = global_position

@@ -175,6 +175,7 @@ func _descansar() -> void:
 	for no: Node in get_tree().get_nodes_in_group("enemy_spawners"):
 		if no.has_method("ao_voltar_checkpoint"):
 			no.call("ao_voltar_checkpoint")
+	GameState.salvar()
 
 
 func _criar_onda_repouso(pai: Node) -> void:

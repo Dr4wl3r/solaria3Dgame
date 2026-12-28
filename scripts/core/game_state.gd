@@ -1,0 +1,238 @@
+extends Node
+## Autoload "GameState": economia e progresso compartilhados entre Bram e Lyra no Co-op (e o Linki
+## no Solo). Guarda Lascas de Sol, Poções, Estilhaços de Coração, nível de arma, chaves, baús e
+## compras, salva/carrega em JSON local (user://solaria_save.json) e avisa a HUD por sinais.
+
+signal lascas_alteradas(lascas: int)
+signal pocoes_alteradas(pocoes: int, max_pocoes: int)
+signal estilhacos_alterados(estilhacos: int, bonus_coracoes: int)
+signal coracao_maximo_ganho(bonus_coracoes: int)
+
+const CAMINHO_SAVE: String = "user://solaria_save.json"
+const MAX_POCOES_PADRAO: int = 3
+const POCOES_INICIAIS: int = 1
+## Corações curados por Poção de Cura (uso rápido [Q]/[P]).
+const POCAO_CURA_CORACOES: int = 2
+## Estilhaços de Coração necessários para +1 coração máximo permanente.
+const ESTILHACOS_POR_CORACAO: int = 4
+## Multiplicador de dano por nível de arma (índice = nivel_arma - 1; nível máximo = 4).
+const MULTIPLICADORES_DANO: Array[float] = [1.0, 1.35, 1.75, 2.2]
+const REINO_INICIAL: int = 1
+const MODO_COOP: String = "coop"
+const MODO_SOLO: String = "solo"
+
+var lascas_de_sol: int = 0
+var pocoes: int = POCOES_INICIAIS
+var max_pocoes: int = MAX_POCOES_PADRAO
+var estilhacos_coracao: int = 0
+var bonus_coracoes: int = 0
+var nivel_arma: int = 1
+var chaves: int = 0
+var baus_abertos: Dictionary = {}
+var compras_feitas: Dictionary = {}
+var reino_atual: int = REINO_INICIAL
+var modo_de_jogo: String = MODO_COOP
+
+
+func _ready() -> void:
+	carregar()
+
+
+# --- Lascas de Sol (moeda) --------------------------------------------------------------------
+
+func add_lascas(quantidade: int) -> void:
+	if quantidade <= 0:
+		return
+	lascas_de_sol += quantidade
+	lascas_alteradas.emit(lascas_de_sol)
+
+
+func gastar_lascas(quantidade: int) -> bool:
+	if quantidade <= 0 or lascas_de_sol < quantidade:
+		return false
+	lascas_de_sol -= quantidade
+	lascas_alteradas.emit(lascas_de_sol)
+	return true
+
+
+# --- Poções de Cura ---------------------------------------------------------------------------
+
+func add_pocao(quantidade: int = 1) -> bool:
+	if quantidade <= 0 or pocoes >= max_pocoes:
+		return false
+	var novo: int = mini(pocoes + quantidade, max_pocoes)
+	if novo == pocoes:
+		return false
+	pocoes = novo
+	pocoes_alteradas.emit(pocoes, max_pocoes)
+	return true
+
+
+## Consome 1 poção do estoque compartilhado; quem cura é o chamador (PlayerController).
+func usar_pocao() -> bool:
+	if pocoes <= 0:
+		return false
+	pocoes -= 1
+	pocoes_alteradas.emit(pocoes, max_pocoes)
+	return true
+
+
+# --- Estilhaços de Coração (vida máxima permanente) --------------------------------------------
+
+func add_estilhaco_coracao(quantidade: int = 1) -> void:
+	if quantidade <= 0:
+		return
+	var ganhos: int = 0
+	for _i: int in range(quantidade):
+		estilhacos_coracao += 1
+		if estilhacos_coracao >= ESTILHACOS_POR_CORACAO:
+			estilhacos_coracao -= ESTILHACOS_POR_CORACAO
+			bonus_coracoes += 1
+			ganhos += 1
+	estilhacos_alterados.emit(estilhacos_coracao, bonus_coracoes)
+	if ganhos <= 0:
+		return
+	_aplicar_bonus_aos_jogadores(ganhos)
+	coracao_maximo_ganho.emit(bonus_coracoes)
+	salvar()
+
+
+## Aplica o bônus permanente de corações ao jogador (max_hp = base + bonus_coracoes).
+func aplicar_bonus_no_jogador(jogador: Node, curar_coracoes: int = 0) -> void:
+	if jogador == null or not is_instance_valid(jogador):
+		return
+	if jogador.has_method("aplicar_bonus_coracoes"):
+		jogador.call("aplicar_bonus_coracoes", bonus_coracoes, curar_coracoes)
+
+
+func _aplicar_bonus_aos_jogadores(curar_coracoes: int = 0) -> void:
+	if not is_inside_tree():
+		return
+	for no: Node in get_tree().get_nodes_in_group("players"):
+		aplicar_bonus_no_jogador(no, curar_coracoes)
+
+
+# --- Arma -------------------------------------------------------------------------------------
+
+func get_multiplicador_dano() -> float:
+	var indice: int = clampi(nivel_arma - 1, 0, MULTIPLICADORES_DANO.size() - 1)
+	return MULTIPLICADORES_DANO[indice]
+
+
+# --- Baús, compras e modo de jogo -------------------------------------------------------------
+
+func registrar_bau_aberto(id_bau: String) -> bool:
+	if id_bau.is_empty() or is_bau_aberto(id_bau):
+		return false
+	baus_abertos[id_bau] = true
+	salvar()
+	return true
+
+
+func is_bau_aberto(id_bau: String) -> bool:
+	return bool(baus_abertos.get(id_bau, false))
+
+
+## Marca uma compra da Loja (id único do item/nível) e salva o progresso.
+func registrar_compra(id_compra: String) -> bool:
+	if id_compra.is_empty():
+		return false
+	compras_feitas[id_compra] = true
+	salvar()
+	return true
+
+
+func definir_modo_de_jogo(modo: String) -> void:
+	modo_de_jogo = MODO_SOLO if modo == MODO_SOLO else MODO_COOP
+
+
+# --- Progresso e persistência -----------------------------------------------------------------
+
+func resetar_progresso() -> void:
+	lascas_de_sol = 0
+	pocoes = POCOES_INICIAIS
+	max_pocoes = MAX_POCOES_PADRAO
+	estilhacos_coracao = 0
+	bonus_coracoes = 0
+	nivel_arma = 1
+	chaves = 0
+	baus_abertos.clear()
+	compras_feitas.clear()
+	reino_atual = REINO_INICIAL
+	if FileAccess.file_exists(CAMINHO_SAVE):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(CAMINHO_SAVE))
+	_aplicar_bonus_aos_jogadores(0)
+	_emitir_tudo()
+
+
+func salvar() -> bool:
+	var dados: Dictionary = {
+		"lascas_de_sol": lascas_de_sol,
+		"pocoes": pocoes,
+		"max_pocoes": max_pocoes,
+		"estilhacos_coracao": estilhacos_coracao,
+		"bonus_coracoes": bonus_coracoes,
+		"nivel_arma": nivel_arma,
+		"chaves": chaves,
+		"baus_abertos": baus_abertos,
+		"compras_feitas": compras_feitas,
+		"reino_atual": reino_atual,
+		"modo_de_jogo": modo_de_jogo,
+	}
+	var arquivo: FileAccess = FileAccess.open(CAMINHO_SAVE, FileAccess.WRITE)
+	if arquivo == null:
+		push_warning("GameState: não foi possível salvar em %s." % CAMINHO_SAVE)
+		return false
+	arquivo.store_string(JSON.stringify(dados, "\t"))
+	arquivo.close()
+	return true
+
+
+func carregar() -> bool:
+	if not FileAccess.file_exists(CAMINHO_SAVE):
+		return false
+	var arquivo: FileAccess = FileAccess.open(CAMINHO_SAVE, FileAccess.READ)
+	if arquivo == null:
+		return false
+	var texto: String = arquivo.get_as_text()
+	arquivo.close()
+	var leitor := JSON.new()
+	if leitor.parse(texto) != OK:
+		push_warning("GameState: save corrompido em %s; usando progresso padrão." % CAMINHO_SAVE)
+		return false
+	var bruto: Variant = leitor.data
+	if not (bruto is Dictionary):
+		push_warning("GameState: save inválido em %s; usando progresso padrão." % CAMINHO_SAVE)
+		return false
+	var dados: Dictionary = bruto as Dictionary
+	lascas_de_sol = maxi(0, _inteiro(dados.get("lascas_de_sol"), 0))
+	max_pocoes = maxi(1, _inteiro(dados.get("max_pocoes"), MAX_POCOES_PADRAO))
+	pocoes = clampi(_inteiro(dados.get("pocoes"), POCOES_INICIAIS), 0, max_pocoes)
+	estilhacos_coracao = clampi(_inteiro(dados.get("estilhacos_coracao"), 0), 0, ESTILHACOS_POR_CORACAO - 1)
+	bonus_coracoes = maxi(0, _inteiro(dados.get("bonus_coracoes"), 0))
+	nivel_arma = clampi(_inteiro(dados.get("nivel_arma"), 1), 1, MULTIPLICADORES_DANO.size())
+	chaves = maxi(0, _inteiro(dados.get("chaves"), 0))
+	reino_atual = maxi(1, _inteiro(dados.get("reino_atual"), REINO_INICIAL))
+	modo_de_jogo = MODO_SOLO if str(dados.get("modo_de_jogo", MODO_COOP)) == MODO_SOLO else MODO_COOP
+	baus_abertos = _dicionario(dados.get("baus_abertos"))
+	compras_feitas = _dicionario(dados.get("compras_feitas"))
+	_emitir_tudo()
+	return true
+
+
+func _inteiro(valor: Variant, padrao: int) -> int:
+	if valor is int or valor is float:
+		return int(valor)
+	return padrao
+
+
+func _dicionario(valor: Variant) -> Dictionary:
+	if valor is Dictionary:
+		return (valor as Dictionary).duplicate(true)
+	return {}
+
+
+func _emitir_tudo() -> void:
+	lascas_alteradas.emit(lascas_de_sol)
+	pocoes_alteradas.emit(pocoes, max_pocoes)
+	estilhacos_alterados.emit(estilhacos_coracao, bonus_coracoes)
