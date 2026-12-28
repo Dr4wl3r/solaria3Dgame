@@ -24,6 +24,7 @@ const GAME_OVER_ATRASO_TECLA: float = 0.6
 
 
 func _ready() -> void:
+	add_to_group("arena")
 	if not _modo_inicializado:
 		_modo_solo = start_solo
 		_modo_inicializado = true
@@ -82,6 +83,10 @@ func _on_gameover_voltar() -> void:
 	for jogador in _jogadores_ativos:
 		if is_instance_valid(jogador):
 			jogador.reiniciar_no_checkpoint()
+	# Spawners dos modos 1 e 2 limpam os inimigos atuais e renascem todos no Checkpoint.
+	for no: Node in get_tree().get_nodes_in_group("enemy_spawners"):
+		if is_ancestor_of(no) and no.has_method("ao_voltar_checkpoint"):
+			no.call("ao_voltar_checkpoint")
 
 
 ## Último Checkpoint tocado vira o ponto de respawn de todos os jogadores ativos (Co-op e Solo).
@@ -108,7 +113,7 @@ func alternar_modo() -> void:
 
 
 func _reiniciar() -> void:
-	Engine.time_scale = 1.0
+	CombatFx.cancelar_hitstop()
 	get_tree().reload_current_scene()
 
 
@@ -210,7 +215,16 @@ func _linha_habilidade(jogador: PlayerController) -> String:
 			texto += "   [%s] Caixa: segurando (ande p/ empurrar/puxar)" % tecla_caixa
 		elif caixa == "perto":
 			texto += "   [%s] Segurar caixa" % tecla_caixa
+	if _jogador_no_checkpoint(jogador) and not (jogador.role == PlayerController.PlayerRole.HEAVY_MELEE and str(dados.get("caixa", "")) != ""):
+		texto += "   [%s] Descansar (cura e renasce inimigos)" % str(teclas["interacao"])
 	return texto
+
+
+func _jogador_no_checkpoint(jogador: PlayerController) -> bool:
+	for no: Node in get_tree().get_nodes_in_group("checkpoint"):
+		if no.has_method("esta_dentro") and bool(no.call("esta_dentro", jogador)):
+			return true
+	return false
 
 
 func _on_prisma_coletado() -> void:

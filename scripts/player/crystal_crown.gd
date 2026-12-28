@@ -456,23 +456,123 @@ func _e_inimigo(no: Node) -> bool:
 
 
 func _neutralizar_projetil(proj: Node) -> void:
+	var pos: Vector3 = global_position + Vector3(0.0, 1.0, 0.0)
+	if proj is Node3D:
+		pos = (proj as Node3D).global_position
+	# A coleta por grupo pega projéteis do mapa inteiro; só quebra o que toca a barreira.
+	if not _toca_coroa(pos):
+		return
 	var id: int = proj.get_instance_id()
 	if _neutralizados.has(id):
 		return
 	if _neutralizados.size() > 64:
 		_neutralizados.clear()
 	_neutralizados[id] = true
-	var pos: Vector3 = global_position + Vector3(0.0, 1.0, 0.0)
-	if proj is Node3D:
-		pos = (proj as Node3D).global_position
-	var pai: Node = get_parent()
-	if pai != null:
-		PuzzleFx.criar_explosao(pai, pos, cor_principal, 12, 3.0, 0.07, 0.4)
-		PuzzleFx.criar_explosao(pai, pos, cor_secundaria, 8, 2.2, 0.06, 0.35)
+	_impacto_fogo_no_cristal(pos)
 	if proj.has_method("neutralizar"):
 		proj.call("neutralizar")
 	else:
 		proj.queue_free()
+
+
+func _toca_coroa(pos: Vector3) -> bool:
+	if not _ativa and not _encerrando:
+		return false
+	var dif: Vector3 = pos - global_position
+	var dist_xz: float = Vector2(dif.x, dif.z).length()
+	return dist_xz <= raio_protecao + 0.35 and dif.y >= -0.6 and dif.y <= ALTURA_PROTECAO + 0.6
+
+
+## Tiro inimigo quebrando no cristal mais próximo: brasas laranja + estilhaço/flash branco-ciano
+## no cristal + mini anel de onda de choque na borda do círculo + leve tremor de câmera.
+func _impacto_fogo_no_cristal(pos: Vector3) -> void:
+	var pai: Node = get_parent()
+	if pai != null:
+		PuzzleFx.criar_explosao(pai, pos, Color(1.0, 0.55, 0.15), 14, 3.4, 0.07, 0.42)
+		PuzzleFx.criar_explosao(pai, pos, Color(1.0, 0.92, 0.6), 7, 2.4, 0.05, 0.3)
+	var cristal: Node3D = _cristal_mais_proximo(pos)
+	var ponto_cristal: Vector3 = pos
+	if cristal != null:
+		ponto_cristal = cristal.global_position + Vector3(0.0, 0.25, 0.0)
+	_flash_cristal(ponto_cristal)
+	_onda_choque_borda(pos)
+	if is_inside_tree():
+		var cam: Camera3D = get_viewport().get_camera_3d()
+		if cam is CoopCamera:
+			(cam as CoopCamera).screen_shake(0.08, 0.09)
+
+
+func _cristal_mais_proximo(pos: Vector3) -> Node3D:
+	var melhor: Node3D = null
+	var melhor_d: float = INF
+	for c: Node3D in _cristais:
+		if c == null or not is_instance_valid(c):
+			continue
+		var d: float = c.global_position.distance_squared_to(pos)
+		if d < melhor_d:
+			melhor_d = d
+			melhor = c
+	return melhor
+
+
+func _flash_cristal(pos: Vector3) -> void:
+	if not is_inside_tree():
+		return
+	var raiz := Node3D.new()
+	raiz.name = "ImpactoProjetil"
+	get_parent().add_child(raiz)
+	raiz.global_position = pos
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.albedo_color = Color(0.86, 0.98, 1.0, 0.95)
+	var estilhaco := MeshInstance3D.new()
+	estilhaco.mesh = CrystalVisual.criar_malha_lanca(0.11, 0.5, 0.34, 0.16, 6)
+	estilhaco.material_override = mat
+	estilhaco.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	estilhaco.position = Vector3(0.0, -0.25, 0.0)
+	raiz.add_child(estilhaco)
+	var flash := OmniLight3D.new()
+	flash.light_color = Color(0.78, 0.95, 1.0)
+	flash.light_energy = 4.5
+	flash.omni_range = 4.5
+	flash.shadow_enabled = false
+	raiz.add_child(flash)
+	raiz.scale = Vector3.ONE * 0.35
+	var t := raiz.create_tween().set_parallel(true)
+	t.tween_property(raiz, "scale", Vector3.ONE * 1.25, 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	t.tween_property(mat, "albedo_color:a", 0.0, 0.24)
+	t.tween_property(flash, "light_energy", 0.0, 0.2)
+	t.chain().tween_callback(raiz.queue_free)
+
+
+func _onda_choque_borda(pos: Vector3) -> void:
+	if not is_inside_tree() or get_parent() == null:
+		return
+	var dif: Vector3 = pos - global_position
+	dif.y = 0.0
+	if dif.length_squared() < 0.0001:
+		dif = Vector3(0.0, 0.0, 1.0)
+	var borda: Vector3 = global_position + dif.normalized() * raio_protecao + Vector3(0.0, 0.06, 0.0)
+	var anel := MeshInstance3D.new()
+	anel.name = "OndaChoque"
+	anel.mesh = CrystalVisual.criar_malha_aro(1.0, 0.14, 0.035, 24)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.albedo_color = Color(0.86, 0.97, 1.0, 0.85)
+	anel.material_override = mat
+	anel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	get_parent().add_child(anel)
+	anel.global_position = borda
+	anel.scale = Vector3.ONE * 0.2
+	var t := anel.create_tween().set_parallel(true)
+	t.tween_property(anel, "scale", Vector3.ONE * 0.95, 0.26).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	t.tween_property(mat, "albedo_color:a", 0.0, 0.28)
+	t.chain().tween_callback(anel.queue_free)
 
 
 func _atingir_invasor(alvo: Node) -> void:

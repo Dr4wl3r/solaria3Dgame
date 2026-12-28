@@ -37,6 +37,19 @@ const DISTANCIA_ECO_FRENTE: float = 1.35
 ## Indicador de mira: distância à frente do personagem e altura acima do chão.
 const DISTANCIA_INDICADOR: float = 1.15
 const ALTURA_INDICADOR: float = 0.045
+## Lyra — Orbe Mágico (segurar [K]): trava automática no alvo mais próximo dentro do alcance,
+## solta a trava se o alvo passar desta distância (re-trava no próximo) e mira curta à frente sem alvo.
+const ALCANCE_MIRA_ORBE: float = 12.0
+const ALCANCE_PERDA_ORBE: float = 14.0
+## Desconto (m) na nota de quem está à frente da Lyra: leve prioridade sem ignorar quem está atrás.
+const BONUS_FRONTAL_ORBE: float = 3.0
+const DISTANCIA_PADRAO_MIRA_ORBE: float = 4.5
+const RAIO_MIN_MIRA_ORBE: float = 1.2
+const COR_ORBE_MAGICO: Color = Color(0.55, 0.85, 1.0)
+## Teleguiamento firme do orbe travado num alvo (fator de correção da direção por segundo).
+const TELEGUIAMENTO_ORBE: float = 10.0
+## Raio generoso do impacto do orbe (m): dá folga para o alvo em movimento não escapar por um passo.
+const RAIO_IMPACTO_ORBE: float = 1.1
 ## Arma guardada nas costas (ao segurar caixa): diagonal no espaço do modelo (ombro direito → quadril
 ## esquerdo). Medidas reais dos .gltf: machado (axe_2handed) eixo longo +Y em y -0,43..+1,29 (centro
 ## 0,43) e lâmina em X ±0,62; espada (sword_1handed) +Y em y -0,37..+1,41 (centro 0,52) e X ±0,25.
@@ -244,6 +257,11 @@ var _previa_chuva_valida: bool = false
 var _tempo_previa: float = 0.0
 var _lado_golpe: int = 0
 var _lado_golpe_timer: float = 0.0
+var _mirando_orbe: bool = false
+var _ponto_mira_orbe: Vector3 = Vector3.ZERO
+var _alvo_mira_orbe: Node3D = null
+var _ciclo_orbe_antes: bool = false
+var _visual_mira_orbe: OrbAimVisual
 
 var _indicador_mira: MeshInstance3D
 var _indicador_material: StandardMaterial3D
@@ -324,6 +342,7 @@ func _ready() -> void:
 		add_to_group("levitavel")
 	if role == PlayerRole.RANGED_MAGE:
 		_montar_feixe_levitacao()
+		_montar_mira_orbe()
 	if role == PlayerRole.SOLO_RANGER:
 		_direcao_mira = _direcao_frente()
 		_botao_dir_antes = Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
@@ -337,10 +356,12 @@ func _ready() -> void:
 
 ## Ao sair da árvore (ex.: troca para o Modo Solo, que remove a Lyra/Player2): solta tudo com segurança.
 func _exit_tree() -> void:
+	CombatFx.cancelar_hitstop()
 	_soltar_levitado()
 	_queda_objeto = null
 	_soltar_caixa()
 	_cancelar_mira_chuva()
+	_cancelar_mira_orbe()
 
 
 func _physics_process(delta: float) -> void:
@@ -772,6 +793,8 @@ func _atualizar_indicador_mira(delta: float) -> void:
 func _pode_mostrar_indicador() -> bool:
 	if _caixa_agarrada != null:
 		return false
+	if role == PlayerRole.RANGED_MAGE and _mirando_orbe:
+		return false
 	if role == PlayerRole.SOLO_RANGER:
 		# Sem mira por mouse a seta seria redundante: o golpe segue o WASD.
 		return solo_aim_with_mouse
@@ -782,6 +805,16 @@ func _pode_mostrar_indicador() -> bool:
 ## O mouse nunca gira a câmera nem o corpo: cliques atacam; segurar Botão Direito mira a Chuva
 ## de Raios no cursor (tratado em _atualizar_mira_chuva_solo); Esc/Clique Esq. cancelam a mira.
 func _unhandled_input(evento: InputEvent) -> void:
+	if role == PlayerRole.RANGED_MAGE:
+		# Mira do Orbe: Esc cancela sem cooldown. O mouse não participa do [K] da Lyra.
+		if evento is InputEventKey:
+			var tecla_mage: InputEventKey = evento as InputEventKey
+			if tecla_mage.pressed and tecla_mage.keycode == KEY_ESCAPE and _mirando_orbe:
+				_cancelar_mira_orbe()
+				var vp_mage: Viewport = get_viewport()
+				if vp_mage != null:
+					vp_mage.set_input_as_handled()
+		return
 	if role != PlayerRole.SOLO_RANGER:
 		return
 	if _aguardando_respawn or _em_bolha:
@@ -910,6 +943,21 @@ func _direcao_disparo() -> Vector3:
 
 func _acao(sufixo: String) -> StringName:
 	return StringName(_prefixo + sufixo)
+
+
+## Ação de interação [E]/[J] deste jogador (usada pelo Descanso no Checkpoint).
+func get_acao_interacao() -> StringName:
+	return _acao("interact")
+
+
+## Está dentro da área de algum Checkpoint? Lá a interação vira "Descansar".
+func _em_area_de_checkpoint() -> bool:
+	if not is_inside_tree():
+		return false
+	for no: Node in get_tree().get_nodes_in_group("checkpoint"):
+		if no.has_method("esta_dentro") and bool(no.call("esta_dentro", self)):
+			return true
+	return false
 
 
 ## No Solo o Linki usa ações próprias de habilidade ([J] corte / [K] Chuva de Raios), preservando o
@@ -1061,6 +1109,7 @@ func _resetar_estado_apos_queda() -> void:
 	_soltar_caixa()
 	_pose_agarrao = 0.0
 	_cancelar_mira_chuva()
+	_cancelar_mira_orbe()
 	_segurando_interacao = false
 	_tempo_interacao = 0.0
 	_atualizar_anel_carga(0.0, false)
@@ -1089,6 +1138,12 @@ func _atualizar_rotacao(delta: float) -> void:
 		ate_alvo.y = 0.0
 		if ate_alvo.length_squared() > 0.001:
 			_yaw_alvo = atan2(-ate_alvo.x, -ate_alvo.z)
+	elif role == PlayerRole.RANGED_MAGE and _mirando_orbe:
+		# Mirando o orbe: encara o ponto da mira no chão.
+		var ate_mira: Vector3 = _ponto_mira_orbe - global_position
+		ate_mira.y = 0.0
+		if ate_mira.length_squared() > 0.001:
+			_yaw_alvo = atan2(-ate_mira.x, -ate_mira.z)
 	elif _caixa_agarrada != null:
 		# Segurando a caixa o corpo fica virado para ela (empurrando de frente ou puxando de costas).
 		var ate_caixa: Vector3 = _caixa_agarrada.global_position - global_position
@@ -1259,12 +1314,17 @@ func _processar_habilidades(delta: float) -> void:
 		_lado_golpe = 0
 	_atualizar_agarrao(delta)
 	if role == PlayerRole.RANGED_MAGE and Input.is_action_just_pressed(_acao("interact")):
-		_alternar_levitacao()
+		# Dentro do Checkpoint o [J] pertence ao Descanso (a não ser que já esteja levitando algo).
+		if _levitando != null or not _em_area_de_checkpoint():
+			_alternar_levitacao()
 	if role == PlayerRole.SOLO_RANGER:
 		_atualizar_mira_chuva_solo(delta)
 	elif Input.is_action_just_pressed(_acao_habilidade("special")):
 		_pedir_especial()
-	if Input.is_action_just_pressed(_acao_habilidade("attack")) and _attack_cd_left <= 0.0:
+	if role == PlayerRole.RANGED_MAGE:
+		# Orbe Mágico: segurar [K] abre a mira (soltar dispara); toque rápido já usa o snap frontal.
+		_atualizar_mira_orbe(delta)
+	elif Input.is_action_just_pressed(_acao_habilidade("attack")) and _attack_cd_left <= 0.0:
 		_executar_ataque()
 	# Buffer curto: o toque feito um instante antes da recarga zerar dispara assim que ela zera.
 	if _especial_buffer_timer > 0.0 and _special_cd_left <= 0.0 and _plunge_estado == 0:
@@ -1360,6 +1420,7 @@ func _executar_ataque() -> void:
 			var lado: float = _proximo_lado_golpe()
 			_iniciar_gesto(&"swing" if lado > 0.0 else &"swing_b", DURACAO_GESTO_SWING)
 			var frente: Vector3 = _direcao_frente()
+			CombatFx.criar_antecipacao(get_parent(), global_position + Vector3(0.0, 1.1, 0.0), frente, lado)
 			# Caixa generosa: 3,0 de largura, 2,4 de altura, alcance de 0,2 a 3,0 m à frente.
 			var centro: Vector3 = global_position + frente * 1.6 + Vector3(0.0, 1.2, 0.0)
 			_golpe_machado(centro, frente, lado)
@@ -1381,6 +1442,7 @@ func _executar_especial() -> void:
 			_iniciar_gesto(&"stomp", DURACAO_GESTO_STOMP)
 			_golpe_pisada()
 		PlayerRole.RANGED_MAGE:
+			_cancelar_mira_orbe()
 			if not is_on_floor():
 				# Apertado no ar: a Coroa de Cristais é erguida assim que tocar o chão.
 				_pulso_pendente = true
@@ -1404,15 +1466,13 @@ func _executar_corte_espada() -> void:
 	_virar_para_mira()
 	var frente: Vector3 = _direcao_frente()
 	var centro: Vector3 = global_position + frente * 1.45 + Vector3(0.0, 1.1, 0.0)
-	# Arco luminoso branco-ciano curto e limpo, espelhado conforme o lado do corte.
-	_arco_de_golpe(Color(0.78, 0.94, 1.0), 0.55, 1.75, 1.05, lado)
 	var info: Dictionary = {
 		"heavy": false, "ranged": false, "sword": true, "wave_heavy": false,
 		"empurrao": true, "forca_empurrao": 4.0,
 		"dano_base": 1.0, "damage_multiplier": 1.0,
-		"source": self, "origem": global_position,
+		"source": self, "origem": global_position, "frente": frente,
 	}
-	_golpe_de_espada(centro, frente, info)
+	_golpe_de_espada(centro, frente, lado, info)
 
 
 ## Próximo lado de golpe no chão: +1 = direita→esquerda (Golpe 1), -1 = esquerda→direita (Golpe 2).
@@ -1424,12 +1484,13 @@ func _proximo_lado_golpe() -> float:
 
 
 ## Aplica o corte ~0,08 s depois (no meio do arco) numa caixa curta à frente do Linki.
-func _golpe_de_espada(centro: Vector3, frente: Vector3, info: Dictionary) -> void:
+func _golpe_de_espada(centro: Vector3, frente: Vector3, lado: float, info: Dictionary) -> void:
 	await get_tree().create_timer(0.08).timeout
 	if not is_instance_valid(self) or not is_inside_tree():
 		return
+	CombatFx.criar_arco_corte(get_parent(), global_position + Vector3(0.0, 1.05, 0.0), frente, lado, CombatFx.ESTILO_ESPADA)
 	_aplicar_area(centro, frente, Vector3(2.0, 2.0, 2.0), info)
-	PuzzleFx.criar_explosao(get_parent(), centro + Vector3(0.0, 0.2, 0.0), Color(0.8, 0.95, 1.0), 6, 3.0, 0.08, 0.3)
+	PuzzleFx.criar_explosao(get_parent(), centro + Vector3(0.0, 0.2, 0.0), Color(0.8, 0.95, 1.0), 4, 2.6, 0.06, 0.22)
 
 
 ## Chuva de Raios de Cristais (segurar Botão Direito / [K] para mirar; soltar para lançar): o ponto
@@ -1635,6 +1696,208 @@ func _alvo_encaixe_chuva(ponto: Vector3) -> Node3D:
 	return melhor
 
 
+# --- Lyra: mira do Orbe Mágico (segurar [K]) ---------------------------------------------------
+
+func _montar_mira_orbe() -> void:
+	_visual_mira_orbe = OrbAimVisual.new()
+	_visual_mira_orbe.name = "MiraOrbe"
+	add_child(_visual_mira_orbe)
+
+
+func _pode_mirar_orbe() -> bool:
+	if _caixa_agarrada != null or _cajado_fincado != null or _levitando != null:
+		return false
+	if _em_bolha or _aguardando_respawn:
+		return false
+	return true
+
+
+## Segurar [K] trava automaticamente no inimigo/RangedTarget mais próximo (com leve prioridade para
+## quem está à frente) e a Lyra continua andando livre; [O] troca de alvo; soltar dispara com
+## teleguiamento firme. Toque rápido dispara na hora no mesmo alvo travado.
+func _atualizar_mira_orbe(delta: float) -> void:
+	var acao_ataque: StringName = _acao_habilidade("attack")
+	if not _mirando_orbe:
+		if Input.is_action_just_pressed(acao_ataque) and _attack_cd_left <= 0.0 and _pode_mirar_orbe():
+			_iniciar_mira_orbe()
+			if not Input.is_action_pressed(acao_ataque):
+				_disparar_orbe_mirado()
+		return
+	if not _pode_mirar_orbe() or Input.is_action_just_pressed("ui_cancel"):
+		_cancelar_mira_orbe()
+		return
+	if Input.is_action_just_released(acao_ataque):
+		_disparar_orbe_mirado()
+		return
+	var o_pressionado: bool = Input.is_physical_key_pressed(KEY_O)
+	if o_pressionado and not _ciclo_orbe_antes:
+		_ciclar_alvo_orbe()
+	_ciclo_orbe_antes = o_pressionado
+	_atualizar_lock_orbe()
+	_atualizar_visual_mira_orbe(delta)
+
+
+func _iniciar_mira_orbe() -> void:
+	_mirando_orbe = true
+	_alvo_mira_orbe = null
+	_ciclo_orbe_antes = Input.is_physical_key_pressed(KEY_O)
+	_atualizar_lock_orbe()
+	_atualizar_visual_mira_orbe(0.0)
+
+
+## Fecha a mira sem gastar cooldown (Esc, dano, bolha/derrota, cajado fincado, levitação).
+func _cancelar_mira_orbe() -> void:
+	if not _mirando_orbe:
+		return
+	_mirando_orbe = false
+	_alvo_mira_orbe = null
+	_ciclo_orbe_antes = false
+	if _visual_mira_orbe != null:
+		_visual_mira_orbe.esconder()
+
+
+func _disparar_orbe_mirado() -> void:
+	if not _mirando_orbe:
+		return
+	var alvo: Node3D = _alvo_mira_orbe
+	if alvo != null and (not _alvo_orbe_valido(alvo) or _distancia_horizontal(alvo.global_position, global_position) > ALCANCE_PERDA_ORBE):
+		alvo = null
+	var ponto: Vector3 = _ponto_mira_orbe
+	_mirando_orbe = false
+	_alvo_mira_orbe = null
+	_ciclo_orbe_antes = false
+	if _visual_mira_orbe != null:
+		_visual_mira_orbe.esconder()
+	_attack_cd_left = attack_cooldown
+	_tocar_animacao_acao(&"Throw", 0.35)
+	var ponto_voo: Vector3 = ponto + Vector3(0.0, 0.5, 0.0)
+	if alvo != null:
+		ponto_voo = alvo.global_position + Vector3(0.0, 0.95, 0.0)
+	_disparar_projetil_para(ponto_voo, alvo)
+
+
+func _disparar_projetil_para(ponto_voo: Vector3, alvo: Node3D) -> void:
+	if get_parent() == null:
+		return
+	var origem: Vector3 = global_position + Vector3(0.0, ALTURA_ORIGEM_PROJETIL, 0.0)
+	var direcao: Vector3 = ponto_voo - origem
+	if direcao.length_squared() < 0.01:
+		direcao = _direcao_frente()
+	direcao = direcao.normalized()
+	var projetil: AttackProjectile = CENA_PROJETIL.instantiate() as AttackProjectile
+	get_parent().add_child(projetil)
+	projetil.global_position = origem + direcao * 0.7
+	projetil.configurar(direcao, projectile_speed, COR_ORBE_MAGICO, projectile_range, {
+		"heavy": false, "ranged": true, "wave_heavy": false, "dano_base": 1.0, "damage_multiplier": 1.0,
+		"source": self, "posicao": projetil.global_position,
+	})
+	if alvo != null:
+		projetil.configurar_teleguiamento(alvo, TELEGUIAMENTO_ORBE, RAIO_IMPACTO_ORBE)
+
+
+func _atualizar_visual_mira_orbe(delta: float) -> void:
+	if _visual_mira_orbe == null:
+		return
+	if not _mirando_orbe:
+		_visual_mira_orbe.esconder()
+		return
+	var origem: Vector3 = Levitation.ponta_cajado(_arma, global_position + Vector3(0.0, 1.15, 0.0))
+	_visual_mira_orbe.mostrar(origem, _ponto_mira_orbe, _alvo_mira_orbe != null, delta)
+
+
+## Mantém a trava no alvo vivo e dentro do alcance; se cair, re-trava no próximo válido; sem
+## nenhum alvo, aponta a mira curta para a frente do olhar da Lyra.
+func _atualizar_lock_orbe() -> void:
+	if _alvo_mira_orbe != null:
+		if not _alvo_orbe_valido(_alvo_mira_orbe) or _distancia_horizontal(_alvo_mira_orbe.global_position, global_position) > ALCANCE_PERDA_ORBE:
+			_alvo_mira_orbe = null
+	if _alvo_mira_orbe == null:
+		_alvo_mira_orbe = _melhor_alvo_orbe(ALCANCE_MIRA_ORBE)
+	if _alvo_mira_orbe != null:
+		_ponto_mira_orbe = _base_alvo_orbe(_alvo_mira_orbe)
+		return
+	var frente: Vector3 = _direcao_frente()
+	var ponto: Vector3 = _limitar_ponto_orbe(global_position + frente * DISTANCIA_PADRAO_MIRA_ORBE)
+	_ponto_mira_orbe = _chao_sob(ponto, global_position.y)
+
+
+## Alvo válido mais próximo dentro do alcance; quem está à frente da Lyra ganha um desconto leve.
+func _melhor_alvo_orbe(alcance: float) -> Node3D:
+	var frente: Vector3 = _direcao_frente()
+	var melhor: Node3D = null
+	var melhor_nota: float = INF
+	for alvo in _alvos_orbe():
+		var dif: Vector3 = alvo.global_position - global_position
+		dif.y = 0.0
+		var dist: float = dif.length()
+		if dist > alcance or dist < 0.05:
+			continue
+		var nota: float = dist - BONUS_FRONTAL_ORBE * maxf(0.0, frente.dot(dif / dist))
+		if nota < melhor_nota:
+			melhor = alvo
+			melhor_nota = nota
+	return melhor
+
+
+## [O] durante o hold: passa para o próximo alvo válido dentro do alcance (cicla e volta ao início).
+func _ciclar_alvo_orbe() -> void:
+	var candidatos: Array[Node3D] = []
+	for alvo in _alvos_orbe():
+		if _distancia_horizontal(alvo.global_position, global_position) <= ALCANCE_MIRA_ORBE:
+			candidatos.append(alvo)
+	if candidatos.is_empty():
+		_alvo_mira_orbe = null
+		return
+	var atual: int = candidatos.find(_alvo_mira_orbe)
+	_alvo_mira_orbe = candidatos[(atual + 1) % candidatos.size()]
+
+
+func _distancia_horizontal(a: Vector3, b: Vector3) -> float:
+	return Vector2(a.x - b.x, a.z - b.z).length()
+
+
+## Inimigos vivos e RangedTargets inativos (mesmos grupos usados pela Chuva de Raios do Linki).
+func _alvos_orbe() -> Array[Node3D]:
+	var lista: Array[Node3D] = []
+	if not is_inside_tree():
+		return lista
+	for grupo: String in ["ranged_target", "enemy", "enemies"]:
+		for no in get_tree().get_nodes_in_group(grupo):
+			var corpo := no as Node3D
+			if corpo == null or lista.has(corpo) or not _alvo_orbe_valido(corpo):
+				continue
+			lista.append(corpo)
+	return lista
+
+
+func _alvo_orbe_valido(alvo: Node3D) -> bool:
+	if alvo == null or not is_instance_valid(alvo) or not alvo.is_inside_tree():
+		return false
+	if alvo.has_method("esta_morto") and bool(alvo.call("esta_morto")):
+		return false
+	if alvo.is_in_group("ranged_target") and bool(alvo.get("is_active")):
+		return false
+	return true
+
+
+func _base_alvo_orbe(alvo: Node3D) -> Vector3:
+	var pos: Vector3 = alvo.global_position
+	var chao: Vector3 = _chao_sob(pos, pos.y)
+	return Vector3(pos.x, chao.y, pos.z)
+
+
+func _limitar_ponto_orbe(ponto: Vector3) -> Vector3:
+	var base: Vector3 = global_position
+	var dif: Vector3 = ponto - base
+	dif.y = 0.0
+	var dist: float = dif.length()
+	if dist > ALCANCE_MIRA_ORBE:
+		dif = dif / dist * ALCANCE_MIRA_ORBE
+	elif dist < RAIO_MIN_MIRA_ORBE and dist > 0.0001:
+		dif = dif / dist * RAIO_MIN_MIRA_ORBE
+	return base + dif
+
+
 # --- Bram: machadada, pisada e mergulho aéreo ------------------------------------------------
 
 ## Impacto da machadada no chão (chega ~0,12 s depois do gesto começar, no meio do corte).
@@ -1642,15 +1905,16 @@ func _golpe_machado(centro: Vector3, frente: Vector3, lado: float) -> void:
 	await get_tree().create_timer(0.12).timeout
 	if not is_instance_valid(self) or not is_inside_tree():
 		return
-	# Arco luminoso no momento em que a lâmina cruza a frente (invertido conforme o lado do golpe).
-	_arco_de_golpe(Color(1.0, 0.92, 0.65), 1.0, 2.2, 1.15, lado)
-	PuzzleFx.criar_explosao(get_parent(), centro, Color(1.0, 0.75, 0.3), 14, 4.0, 0.13, 0.45)
-	_tremer_camera(0.18, 0.12)
-	_hitstop(0.04)
+	# Arco largo e pesado no momento em que a lâmina cruza a frente (espelhado pelo lado do golpe).
+	var pai: Node = get_parent()
+	CombatFx.criar_arco_corte(pai, global_position + Vector3(0.0, 1.15, 0.0), frente, lado, CombatFx.ESTILO_MACHADO)
+	CombatFx.criar_onda_poeira(pai, global_position + frente * 1.25, 2.1)
+	PuzzleFx.criar_explosao(pai, centro, Color(1.0, 0.78, 0.36), 8, 3.4, 0.1, 0.35)
+	_tremer_camera(0.06, 0.1)
 	var info: Dictionary = {
 		"heavy": true, "ranged": false, "wave_heavy": false, "is_plunge": false,
 		"damage_multiplier": 1.0, "dano_base": DANO_BASE_GOLPE,
-		"source": self, "origem": global_position,
+		"source": self, "origem": global_position, "frente": frente,
 	}
 	_aplicar_area(centro, frente, Vector3(3.0, 2.4, 2.8), info)
 
@@ -1662,12 +1926,13 @@ func _golpe_pisada() -> void:
 		return
 	_squash_modelo(1.12, 0.86, 0.16)
 	_onda_no_chao(Color(1.0, 0.82, 0.45), 3.6)
+	CombatFx.criar_onda_poeira(get_parent(), global_position, 3.6)
 	# Rachadura radial sob o pé direito que crava no chão (só impactos pesados do Bram).
 	var pe_direito: Vector3 = global_position + model_pivot.global_basis.x.normalized() * 0.18
 	GroundCracks.criar(get_parent(), pe_direito, 3.8)
 	PuzzleFx.criar_explosao(get_parent(), global_position + Vector3(0.0, 0.15, 0.0), Color(0.78, 0.72, 0.6), 14, 2.0, 0.09, 0.5)
 	_tremer_camera(0.25, 0.18)
-	_hitstop(0.03)
+	_hitstop(0.045)
 	var info: Dictionary = {
 		"heavy": false, "ranged": false, "wave_heavy": true,
 		"damage_multiplier": 1.0, "dano_base": DANO_BASE_GOLPE,
@@ -1748,6 +2013,7 @@ func _finalizar_mergulho() -> void:
 	_aplicar_area_esfera(origem + Vector3(0.0, 0.8, 0.0), RAIO_ONDA_MERGULHO, info_onda)
 	_squash_modelo(1.16, 0.82, 0.16)
 	_onda_no_chao(Color(1.0, 0.85, 0.5), RAIO_ONDA_MERGULHO)
+	CombatFx.criar_onda_poeira(get_parent(), origem, RAIO_ONDA_MERGULHO)
 	# Rachadura radial no pouso, tanto acertando um alvo quanto batendo no chão vazio.
 	GroundCracks.criar(get_parent(), origem + frente * 0.45, 4.8)
 	PuzzleFx.criar_explosao(get_parent(), origem + Vector3(0.0, 0.15, 0.0), Color(0.8, 0.74, 0.62), 18, 2.6, 0.09, 0.55)
@@ -1760,6 +2026,7 @@ func _finalizar_mergulho() -> void:
 ## Finca uma instância vertical do cajado à frente, esconde o da mão e ergue a Coroa de Cristais
 ## (círculo rúnico + cristais orbitando + poeira mágica; protetora, sem rachar o chão).
 func _fincar_cajado() -> void:
+	_cancelar_mira_orbe()
 	if weapon_scene == null or _arma == null:
 		return
 	# Fincar o cajado ocupa as mãos: o que estiver levitando é solto suavemente antes.
@@ -1843,8 +2110,10 @@ func _alternar_levitacao() -> void:
 		return
 	if _cajado_fincado != null:
 		return
+	_cancelar_mira_orbe()
 	var alvo: Node3D = _procurar_alvo_levitacao()
 	if alvo == null:
+		_feedback_levitacao_recusada()
 		return
 	_levitacao_chao_y = _chao_sob(alvo.global_position, global_position.y).y
 	_levitando = alvo
@@ -1879,6 +2148,31 @@ func _procurar_alvo_levitacao() -> Node3D:
 	return melhor
 
 
+## Nenhum alvo levitável: se há um alvo com `levitavel = false` no alcance, pede o feedback de recusa.
+func _feedback_levitacao_recusada() -> void:
+	var frente: Vector3 = _direcao_frente()
+	var melhor: Node3D = null
+	var melhor_nota: float = INF
+	for no: Node in get_tree().get_nodes_in_group("levitavel"):
+		if not no.has_method("feedback_nao_levitavel") or Levitation.pode_levitar(no):
+			continue
+		var corpo: Node3D = no as Node3D
+		if corpo == null:
+			continue
+		var dif: Vector3 = corpo.global_position - global_position
+		var dist: float = dif.length()
+		if dist > levitation_range:
+			continue
+		dif.y = 0.0
+		var alinhado: float = frente.dot(dif.normalized()) if dif.length_squared() > 0.0001 else 0.0
+		if dist > 2.6 and alinhado < 0.25:
+			continue
+		var nota: float = dist - alinhado * 2.0
+		if nota < melhor_nota:
+			melhor = corpo
+			melhor_nota = nota
+	if melhor != null:
+		melhor.call("feedback_nao_levitavel")
 ## Setas (relativas à câmera) movem o alvo na horizontal; [I]/[U] mudam a altura. A Lyra firma os pés.
 func _atualizar_levitacao(delta: float) -> void:
 	if role != PlayerRole.RANGED_MAGE or _levitando == null:
@@ -2186,6 +2480,12 @@ func _atualizar_pose_agarrao(delta: float) -> void:
 # --- Linki: Totens de Solária (toque invoca; segurar [E] recolhe todos) ------------------------
 
 func _atualizar_interacao_segurar(delta: float) -> void:
+	if _em_area_de_checkpoint():
+		if _segurando_interacao:
+			_segurando_interacao = false
+			_atualizar_anel_carga(0.0, false)
+			_tempo_interacao = 0.0
+		return
 	var acao: StringName = _acao("interact")
 	var duracao: float = maxf(echo_clear_hold_time, 0.05)
 	var limite_toque: float = minf(TEMPO_TOQUE_MAX, duracao * 0.5)
@@ -2381,17 +2681,63 @@ func _golpear_sobrepostos(area: Area3D, info: Dictionary) -> void:
 	var forca: float = float(info.get("forca_empurrao", 6.0))
 	var dano: float = float(info.get("dano_base", DANO_BASE_GOLPE)) * float(info.get("damage_multiplier", 1.0))
 	var ignorar: Variant = info.get("ignorar", null)
+	var estilo: StringName = &""
+	if bool(info.get("sword", false)):
+		estilo = CombatFx.ESTILO_ESPADA
+	elif bool(info.get("heavy", false)) or bool(info.get("wave_heavy", false)):
+		estilo = CombatFx.ESTILO_MACHADO
+	var frente_ataque: Vector3 = info.get("frente", Vector3.ZERO) as Vector3
+	var pai: Node = get_parent()
+	var acertou: bool = false
+	var mais_pesado: bool = false
 	for alvo in alvos:
 		if alvo == self or (ignorar != null and alvo == ignorar):
 			continue
+		var alvo_3d := alvo as Node3D
 		# Contrato dos puzzles (blocos, caixas, botões, alvos).
+		var atingiu: bool = false
 		if alvo.has_method("apply_hit"):
 			alvo.apply_hit(info)
+			atingiu = true
 		# Contrato de combate (inimigos/bosses): take_damage(amount, info) e apply_knockback(origin, force).
 		if dano > 0.0 and alvo.has_method("take_damage"):
 			alvo.take_damage(dano, info)
+			atingiu = true
+			if alvo.has_method("get_max_hp"):
+				mais_pesado = true
 		if alvo.has_method("apply_knockback") and (info.get("empurrao", false) or info.get("wave_heavy", false)):
 			alvo.apply_knockback(origem, forca)
+		if not atingiu or estilo == &"" or alvo_3d == null:
+			continue
+		acertou = true
+		var ponto: Vector3 = alvo_3d.global_position + Vector3(0.0, 0.9, 0.0)
+		var direcao: Vector3 = alvo_3d.global_position - origem
+		direcao.y = 0.0
+		if direcao.length_squared() > 0.0001:
+			direcao = direcao.normalized()
+			ponto -= direcao * 0.25
+		elif frente_ataque.length_squared() > 0.0001:
+			direcao = frente_ataque
+		else:
+			direcao = _direcao_frente()
+		CombatFx.criar_impacto(pai, ponto, direcao, estilo)
+		if estilo == CombatFx.ESTILO_MACHADO:
+			CombatFx.flash_alvo(alvo, Color(1.0, 0.82, 0.48, 0.8), 0.12)
+		else:
+			CombatFx.flash_alvo(alvo, Color(0.82, 0.96, 1.0, 0.75), 0.09)
+	if not acertou or estilo == &"":
+		return
+	# Micro-pausa e tremor proporcionais ao peso da arma; o hitstop só dispara no acerto real.
+	var mergulho: bool = bool(info.get("is_plunge", false))
+	if estilo == CombatFx.ESTILO_MACHADO:
+		_tremer_camera(0.3 if mergulho else 0.2, 0.16)
+		_hitstop(0.07 if mergulho else 0.055)
+	elif mais_pesado:
+		_tremer_camera(0.15, 0.12)
+		_hitstop(0.045)
+	else:
+		_tremer_camera(0.09, 0.1)
+		_hitstop(0.03)
 
 
 func _tocar_animacao_acao(anim: StringName, duracao: float) -> void:
@@ -2404,15 +2750,11 @@ func _tocar_animacao_acao(anim: StringName, duracao: float) -> void:
 
 
 func _hitstop(duracao: float) -> void:
-	Engine.time_scale = 0.05
-	await get_tree().create_timer(duracao, true, false, true).timeout
-	Engine.time_scale = 1.0
+	CombatFx.hitstop(get_tree(), duracao)
 
 
 func _tremer_camera(intensidade: float, duracao: float) -> void:
-	var camera: Camera3D = get_viewport().get_camera_3d()
-	if camera is CoopCamera:
-		(camera as CoopCamera).screen_shake(intensidade, duracao)
+	CombatFx.tremer_camera(self, intensidade, duracao)
 
 
 ## Squash rápido no ModelPivot (peso do impacto) que volta ao normal com um leve overshoot.
@@ -2492,47 +2834,6 @@ func _arco_mergulho(cor: Color) -> void:
 	tween.chain().tween_callback(arco.queue_free)
 
 
-## Arco luminoso do golpe de machado: faixa curva horizontal à frente, que expande e some.
-func _arco_de_golpe(cor: Color, raio_interno: float, raio_externo: float, altura: float, lado: float = -1.0) -> void:
-	var pai: Node = get_parent()
-	if pai == null:
-		return
-	var frente: Vector3 = _direcao_frente()
-	var malha := ImmediateMesh.new()
-	var segmentos: int = 16
-	var abertura: float = deg_to_rad(78.0)
-	malha.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
-	for i: int in range(segmentos + 1):
-		var t: float = float(i) / float(segmentos)
-		var angulo: float = lerpf(-abertura, abertura, t)
-		# Rastro mais largo no começo do golpe e afinando no fim; espelhado conforme o lado
-		# (lado > 0 = direita→esquerda: começa largo à direita; lado < 0 = esquerda→direita: à esquerda).
-		var espessura: float = lerpf(1.0, 0.2, (1.0 - t) if lado > 0.0 else t)
-		var r_interno: float = raio_externo - (raio_externo - raio_interno) * espessura
-		malha.surface_add_vertex(Vector3(sin(angulo) * r_interno, 0.0, -cos(angulo) * r_interno))
-		malha.surface_add_vertex(Vector3(sin(angulo) * raio_externo, 0.0, -cos(angulo) * raio_externo))
-	malha.surface_end()
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	material.albedo_color = Color(cor.r, cor.g, cor.b, 0.9)
-	var arco := MeshInstance3D.new()
-	arco.name = "ArcoDeGolpe"
-	arco.mesh = malha
-	arco.material_override = material
-	arco.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	pai.add_child(arco)
-	# Inclina o arco para lembrar o corte diagonal; o sinal do lado espelha a inclinação.
-	var base: Basis = Basis.looking_at(frente, Vector3.UP) * Basis(Vector3.RIGHT, deg_to_rad(-20.0 * lado))
-	arco.global_transform = Transform3D(base, global_position + Vector3(0.0, altura, 0.0))
-	arco.scale = Vector3(0.7, 1.0, 0.7)
-	var tween := arco.create_tween().set_parallel(true)
-	tween.tween_property(arco, "scale", Vector3(1.15, 1.0, 1.15), 0.24).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
-	tween.tween_property(material, "albedo_color:a", 0.0, 0.24).set_ease(Tween.EASE_IN)
-	tween.chain().tween_callback(arco.queue_free)
-
-
 # --- Vida, dano, Bolha (Co-op) e derrota (Solo) -------------------------------------------------
 
 func get_hp() -> int:
@@ -2557,6 +2858,7 @@ func take_damage(amount: int = 1, info: Dictionary = {}) -> bool:
 		return false
 	if _invuln_timer > 0.0 and not bool(info.get("ignora_invencibilidade", false)):
 		return false
+	_cancelar_mira_orbe()
 	hp = clampi(hp - amount, 0, max_hp)
 	vida_alterada.emit(hp, max_hp)
 	_invuln_timer = invulnerability_time
@@ -2565,6 +2867,7 @@ func take_damage(amount: int = 1, info: Dictionary = {}) -> bool:
 		_aplicar_knockback_dano(info)
 	if not bool(info.get("sem_shake", false)):
 		_tremer_camera(0.22, 0.12)
+	CombatFx.flash_alvo(self, Color(1.0, 0.5, 0.45, 0.8), 0.12)
 	PuzzleFx.criar_explosao(get_parent(), global_position + Vector3(0.0, 0.9, 0.0), Color(1.0, 0.45, 0.4), 8, 2.4, 0.07, 0.3)
 	if hp <= 0:
 		_ao_zerar_vida()
@@ -2607,6 +2910,7 @@ func _aplicar_knockback_dano(info: Dictionary) -> void:
 func cair_no_vazio(dano: int = 1) -> void:
 	if _em_bolha or _aguardando_respawn:
 		return
+	CombatFx.cancelar_hitstop()
 	var info: Dictionary = {
 		"queda": true, "sem_knockback": true, "sem_shake": true, "ignora_invencibilidade": true,
 	}
@@ -2663,10 +2967,13 @@ func _limpar_estados_de_combate() -> void:
 		_pose_acao.peso = 0.0
 	_pulso_pendente = false
 	_especial_buffer_timer = 0.0
+	_cancelar_mira_orbe()
 	_pose_agarrao = 0.0
 	_segurando_interacao = false
 	_tempo_interacao = 0.0
 	_atualizar_anel_carga(0.0, false)
+	# Derrota/queda nunca pode deixar o time_scale congelado pelo hitstop.
+	CombatFx.cancelar_hitstop()
 	_jumping = false
 	_air_time = 0.0
 	_coyote_timer = 0.0

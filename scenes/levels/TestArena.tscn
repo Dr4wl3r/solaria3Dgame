@@ -1,4 +1,4 @@
-[gd_scene load_steps=44 format=3]
+[gd_scene load_steps=45 format=3]
 
 [ext_resource type="Script" path="res://scripts/camera/coop_camera.gd" id="1_camera"]
 [ext_resource type="PackedScene" path="res://scenes/player/Player.tscn" id="2_player"]
@@ -20,6 +20,7 @@
 [ext_resource type="PackedScene" path="res://scenes/puzzles/DestructibleProp.tscn" id="18_prop"]
 [ext_resource type="Script" path="res://scripts/puzzles/checkpoint.gd" id="19_checkpoint"]
 [ext_resource type="Script" path="res://scripts/puzzles/kill_zone.gd" id="20_killzone"]
+[ext_resource type="Script" path="res://scripts/enemies/enemy_spawner.gd" id="21_spawner"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_ceu"]
 sky_top_color = Color(0.16, 0.38, 0.8, 1)
@@ -310,11 +311,31 @@ script = ExtResource("19_checkpoint")
 [node name="KillZone" type="Area3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -10.5, 0)
 collision_layer = 0
-collision_mask = 34
+collision_mask = 38
 script = ExtResource("20_killzone")
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="KillZone"]
 shape = SubResource("BoxShape3D_killzone")
+
+[node name="SpawnerMelee" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.5, 0, 6.5)
+script = ExtResource("21_spawner")
+tipo_inimigo = 0
+count = 2
+spawn_radius = 3.0
+kingdom_tier = 1
+respawn_mode = 1
+respawn_delay = 12.0
+
+[node name="SpawnerRanged" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -10, 0, 8)
+script = ExtResource("21_spawner")
+tipo_inimigo = 1
+count = 1
+spawn_radius = 2.0
+kingdom_tier = 1
+respawn_mode = 2
+respawn_delay = 15.0
 
 [node name="HUD" type="CanvasLayer" parent="."]
 script = ExtResource("8_hud")

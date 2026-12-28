@@ -1,0 +1,23 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://scripts/enemies/enemy_melee.gd" id="1_melee"]
+[ext_resource type="PackedScene" path="res://assets/enemies/characters/gltf/Skeleton_Warrior.glb" id="2_warrior"]
+[ext_resource type="PackedScene" path="res://assets/enemies/assets/gltf/Skeleton_Axe.gltf" id="3_axe"]
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_enemy"]
+radius = 0.36
+height = 1.7
+
+[node name="EnemyMelee" type="CharacterBody3D"]
+collision_layer = 4
+collision_mask = 3
+script = ExtResource("1_melee")
+character_scene = ExtResource("2_warrior")
+weapon_scene = ExtResource("3_axe")
+max_hp = 3
+move_speed = 2.3
+attack_damage = 1
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.85, 0)
+shape = SubResource("CapsuleShape3D_enemy")

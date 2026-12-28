@@ -4,6 +4,8 @@ extends Area3D
 ## Atinge corpos/áreas com apply_hit na layer Interactables/Enemies.
 
 const CENA_SETA: PackedScene = preload("res://assets/models/kaykit_adventurers/Assets/gltf/arrow_crossbow.gltf")
+const CAMADA_WORLD: int = 1 << 0
+const ALTURA_PEITO_INIMIGO: float = 0.95
 
 var _direcao: Vector3 = Vector3.FORWARD
 var _velocidade: float = 20.0
@@ -16,6 +18,9 @@ var _material: StandardMaterial3D
 var _luz: OmniLight3D
 var _brilho: MeshInstance3D
 var _brilho_material: StandardMaterial3D
+var _alvo_teleguiado: Node3D = null
+var _forca_teleguiamento: float = 0.0
+var _raio_splash: float = 0.0
 
 
 func _ready() -> void:
@@ -62,6 +67,39 @@ func configurar(direcao: Vector3, velocidade: float, cor: Color, alcance: float,
 	_ativo = true
 
 
+## Teleguiamento: corrige a direção a cada quadro para o peito do alvo travado.
+## `raio_splash` > 0 também atinge inimigos/RangedTargets num raio ao redor do impacto.
+func configurar_teleguiamento(alvo: Node3D, forca: float, raio_splash: float = 0.0) -> void:
+	_alvo_teleguiado = alvo
+	_forca_teleguiamento = maxf(forca, 0.0)
+	_raio_splash = maxf(raio_splash, 0.0)
+
+
+func _atualizar_teleguiamento(delta: float) -> void:
+	if _alvo_teleguiado == null or _forca_teleguiamento <= 0.0:
+		return
+	if not is_instance_valid(_alvo_teleguiado) or not _alvo_teleguiado.is_inside_tree():
+		_alvo_teleguiado = null
+		return
+	if _alvo_teleguiado.has_method("esta_morto") and bool(_alvo_teleguiado.call("esta_morto")):
+		_alvo_teleguiado = null
+		return
+	if _alvo_teleguiado.is_in_group("ranged_target") and bool(_alvo_teleguiado.get("is_active")):
+		_alvo_teleguiado = null
+		return
+	var alvo_pos: Vector3 = _alvo_teleguiado.global_position + Vector3(0.0, 0.95, 0.0)
+	var nova: Vector3 = alvo_pos - global_position
+	if nova.length_squared() < 0.01:
+		return
+	nova = nova.normalized()
+	var peso: float = clampf(_forca_teleguiamento * delta, 0.0, 1.0)
+	var direcao_nova: Vector3 = _direcao.lerp(nova, peso)
+	if direcao_nova.length_squared() < 0.0001:
+		return
+	_direcao = direcao_nova.normalized()
+	global_basis = Basis.looking_at(_direcao, Vector3.UP)
+
+
 ## Troca o orbe pelo modelo real da flecha (ponta em +Z local → girado em Y para voar em -Z, a frente do projétil).
 func _usar_visual_virote(cor: Color) -> void:
 	if _malha != null:
@@ -101,29 +139,87 @@ func _physics_process(delta: float) -> void:
 	# Orbe/virote acertando a bolha do parceiro no Co-op revive com corações.
 	if _acertar_bolha():
 		return
+	_atualizar_teleguiamento(delta)
 	var passo: float = _velocidade * delta
-	global_position += _direcao * passo
+	var anterior: Vector3 = global_position
+	var proximo: Vector3 = anterior + _direcao * passo
+	# Teleguiado some ao bater em parede (World), sem atravessar o cenário.
+	if _forca_teleguiamento > 0.0 and _bateu_no_mundo(anterior, proximo):
+		return
+	global_position = proximo
 	_distancia += passo
 	if _distancia >= _alcance:
 		_dissipar()
+
+
+func _bateu_no_mundo(de: Vector3, ate: Vector3) -> bool:
+	var espaco: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	if espaco == null:
+		return false
+	var consulta := PhysicsRayQueryParameters3D.create(de, ate, CAMADA_WORLD)
+	consulta.collide_with_areas = false
+	var acerto: Dictionary = espaco.intersect_ray(consulta)
+	if acerto.is_empty():
+		return false
+	global_position = acerto["position"] as Vector3
+	_ativo = false
+	PuzzleFx.criar_explosao(get_parent(), global_position, _cor(), 5, 2.6, 0.06, 0.3)
+	queue_free()
+	return true
+
+
+func _cor() -> Color:
+	return _material.albedo_color if _material != null else Color(1.0, 0.8, 0.4)
+
+
+func _dano() -> float:
+	return float(_dados.get("dano_base", 1.0)) * float(_dados.get("damage_multiplier", 1.0))
 
 
 func _on_body_entered(corpo: Node3D) -> void:
 	if not _ativo:
 		return
 	_ativo = false
+	_dados["direcao"] = _direcao
+	_dados["posicao"] = global_position
+	_atingir(corpo)
+	_aplicar_splash(corpo)
 	var pesado: bool = _dados.get("heavy", false)
+	PuzzleFx.criar_explosao(get_parent(), global_position, _cor(), 10 if pesado else 5, 2.6, 0.06, 0.3)
+	queue_free()
+
+
+## Contrato duplo: puzzles/alvos usam apply_hit; inimigos/bosses usam take_damage(amount, info).
+func _atingir(corpo: Node3D) -> void:
 	if corpo.has_method("apply_hit"):
-		_dados["direcao"] = _direcao
-		_dados["posicao"] = global_position
 		corpo.apply_hit(_dados)
-		if pesado:
+	if _dano() > 0.0 and corpo.has_method("take_damage"):
+		corpo.take_damage(_dano(), _dados)
+		if bool(_dados.get("heavy", false)):
 			var fonte: Variant = _dados.get("source", null)
 			if is_instance_valid(fonte) and fonte.has_method("notificar_acerto_pesado"):
 				fonte.notificar_acerto_pesado()
-	var cor: Color = _material.albedo_color if _material != null else Color(1.0, 0.8, 0.4)
-	PuzzleFx.criar_explosao(get_parent(), global_position, cor, 10 if pesado else 5, 2.6, 0.06, 0.3)
-	queue_free()
+
+
+## Impacto generoso: atinge também inimigos vivos e RangedTargets inativos perto do ponto de choque.
+func _aplicar_splash(ignorar: Node3D) -> void:
+	if _raio_splash <= 0.0 or not is_inside_tree():
+		return
+	var centro: Vector3 = global_position
+	var vistos: Array[Node] = [ignorar]
+	for grupo: String in ["ranged_target", "enemy", "enemies"]:
+		for no in get_tree().get_nodes_in_group(grupo):
+			var alvo := no as Node3D
+			if alvo == null or vistos.has(alvo) or not is_instance_valid(alvo):
+				continue
+			vistos.append(alvo)
+			if alvo.has_method("esta_morto") and bool(alvo.call("esta_morto")):
+				continue
+			if alvo.is_in_group("ranged_target") and bool(alvo.get("is_active")):
+				continue
+			if (alvo.global_position + Vector3(0.0, ALTURA_PEITO_INIMIGO, 0.0)).distance_to(centro) > _raio_splash:
+				continue
+			_atingir(alvo)
 
 
 ## Verdadeiro se o projétil encostou numa bolha (jogador em bolha) e o reviveu.

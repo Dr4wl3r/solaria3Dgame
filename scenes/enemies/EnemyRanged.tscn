@@ -1,0 +1,23 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://scripts/enemies/enemy_ranged.gd" id="1_ranged"]
+[ext_resource type="PackedScene" path="res://assets/enemies/characters/gltf/Skeleton_Mage.glb" id="2_mage"]
+[ext_resource type="PackedScene" path="res://assets/enemies/assets/gltf/Skeleton_Staff.gltf" id="3_staff"]
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_ranged"]
+radius = 0.34
+height = 1.65
+
+[node name="EnemyRanged" type="CharacterBody3D"]
+collision_layer = 4
+collision_mask = 3
+script = ExtResource("1_ranged")
+character_scene = ExtResource("2_mage")
+weapon_scene = ExtResource("3_staff")
+max_hp = 2
+move_speed = 1.8
+attack_damage = 1
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.82, 0)
+shape = SubResource("CapsuleShape3D_ranged")

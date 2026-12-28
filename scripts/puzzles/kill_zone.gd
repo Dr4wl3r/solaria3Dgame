@@ -12,7 +12,7 @@ const TAMANHO_PADRAO := Vector3(60.0, 3.0, 60.0)
 func _ready() -> void:
 	add_to_group("kill_zone")
 	collision_layer = 0
-	collision_mask = 2 | 32
+	collision_mask = 2 | 4 | 32
 	monitoring = true
 	monitorable = false
 	if get_node_or_null("CollisionShape3D") == null and get_child_count() == 0:
@@ -49,6 +49,9 @@ func _tratar(corpo: Node) -> void:
 	elif corpo is PushableBox:
 		_soltar_levitacao(corpo)
 		(corpo as PushableBox).voltar_para_inicio()
+	elif corpo is EnemyBase:
+		_soltar_levitacao(corpo)
+		(corpo as EnemyBase).despawn_por_queda()
 	elif corpo != null and corpo.has_method("voltar_para_inicio"):
 		_soltar_levitacao(corpo)
 		corpo.call("voltar_para_inicio")
